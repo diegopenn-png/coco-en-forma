@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101a36">
+<title>Piedra, papel o tijera · Coco en Forma</title>
+<meta name="description" content="Elige tu jugada y sigue el canto de Coco. Al tres, los dos muestran la mano.">
+<link rel="canonical" href="https://cocoenforma.com/games/piedra-papel-tijera/">
+<meta property="og:title" content="Piedra, papel o tijera · Coco en Forma"><meta property="og:description" content="Piedra, papel o tijera, saca lo que quieras. ¡Uno, dos y tres!"><meta property="og:image" content="https://cocoenforma.com/share/premium-v160126/piedra-papel-tijera.jpg"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/assets/brand/coco-premium-v160127/favicon.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="./style.css">
+</head><body>
+<header><a id="back" href="/#juegos"><span aria-hidden="true">‹</span> <span id="backText">Volver a Coco</span></a><div class="settings"><select id="language" aria-label="Idioma / Language"></select><button type="button" id="sound" aria-label="Sonido" aria-pressed="true">♪</button></div></header>
+<main>
+<h1>Piedra, papel o tijera</h1>
+<div id="goal">El primero en llegar a 3 puntos gana</div>
+<div class="board">
+  <div class="stage" id="stage" role="img" aria-label="Coco">
+    <div class="arm" id="arm" aria-hidden="true"><img src="./art/piedra.webp" alt=""><img src="./art/papel.webp" alt="" hidden><img src="./art/tijera.webp" alt="" hidden></div>
+    <span id="cocoMove" class="moveName" hidden></span>
+  </div>
+  <div class="player">
+    <div class="scoreboard"><span><b>Coco</b> <strong id="cScore">0</strong></span><i>·</i><span><strong id="pScore">0</strong> <b id="you">Tú</b></span></div>
+    <div class="call" id="caption">Elige tu jugada</div>
+    <div class="playerHand" id="playerHand" aria-hidden="true">?</div>
+    <span id="playerMove"></span>
+  </div>
+</div>
+<div id="result" aria-live="polite" role="status"></div>
+<div class="choices" id="choices"></div><button id="again" hidden type="button">Otra partida</button>
+</main><audio id="chant" src="./audio/coco-es.mp3" preload="auto"></audio><script type="module" src="./app.mjs"></script>
+</body></html>
