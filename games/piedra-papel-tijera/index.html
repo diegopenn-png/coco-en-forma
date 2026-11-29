@@ -5,15 +5,15 @@
 <meta name="description" content="Elige tu jugada y sigue el canto de Coco. Al tres, los dos muestran la mano.">
 <link rel="canonical" href="https://cocoenforma.com/games/piedra-papel-tijera/">
 <meta property="og:title" content="Piedra, papel o tijera · Coco en Forma"><meta property="og:description" content="Piedra, papel o tijera, saca lo que quieras. ¡Uno, dos y tres!"><meta property="og:image" content="https://cocoenforma.com/share/premium-v160126/piedra-papel-tijera.jpg"><meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="/assets/brand/coco-premium-v160127/favicon.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="./style.css?v=brazo2">
+<link rel="preload" as="image" href="./art/poses.webp">
+<link rel="icon" href="/assets/brand/coco-premium-v160127/favicon.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="./style.css?v=poses3">
 </head><body>
 <header><a id="back" href="/#juegos"><span aria-hidden="true">‹</span> <span id="backText">Volver a Coco</span></a><div class="settings"><select id="language" aria-label="Idioma / Language"></select><button type="button" id="sound" aria-label="Sonido" aria-pressed="true">♪</button></div></header>
 <main>
 <h1>Piedra, papel o tijera</h1>
 <div id="goal">El primero en llegar a 3 puntos gana</div>
 <div class="board">
-  <div class="stage" id="stage" role="img" aria-label="Coco">
-    <div class="arm" id="arm" aria-hidden="true"><img src="./art/piedra.webp" alt=""><img src="./art/papel.webp" alt="" hidden><img src="./art/tijera.webp" alt="" hidden></div>
+  <div class="stage" id="stage" data-pose="rest" role="img" aria-label="Coco">
     <span id="cocoMove" class="moveName" hidden></span>
   </div>
   <div class="player">
@@ -25,5 +25,5 @@
 </div>
 <div id="result" aria-live="polite" role="status"></div>
 <div class="choices" id="choices"></div><button id="again" hidden type="button">Otra partida</button>
-</main><audio id="chant" src="./audio/coco-es.mp3" preload="auto"></audio><script type="module" src="./app.mjs"></script>
+</main><audio id="chant" src="./audio/coco-es.mp3" preload="auto"></audio><script type="module" src="./app.mjs?v=poses3"></script>
 </body></html>

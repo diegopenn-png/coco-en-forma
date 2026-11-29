@@ -1,9 +1,11 @@
 import {copy,language,languages} from './locale.mjs';
 import {onsets} from './audio/cues.mjs';
+import {gestures,poseAt} from './poses.mjs';
 
 const el=id=>document.getElementById(id);
-const audio=el('chant'), arm=el('arm'), select=el('language');
+const audio=el('chant'), stage=el('stage'), select=el('language');
 const hands=['✊','✋','✌️'];
+const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 const scores=[0,0];
 let lang=language(), t=copy(lang), round=null, frame=0;
 let last=null, muted=false;
@@ -22,21 +24,18 @@ function score() {
   const over=Math.max(...scores)>=3;
   el('again').hidden=!over;el('choices').hidden=over;
 }
-function pose(move,raised) {
-  if(raised) Array.from(arm.children).forEach((image,i)=>{
-    if(image.hidden!==(i!==move)) image.hidden=i!==move;
-  });
-  arm.classList.toggle('up',raised);
+function showPose(pose) {
+  if(stage.dataset.pose!==pose) stage.dataset.pose=pose;
 }
 function neutral() {
-  pose(0,false);el('cocoMove').hidden=true;
+  showPose('rest');el('cocoMove').hidden=true;
   el('playerHand').textContent='?';el('playerHand').classList.remove('revealed');
   el('playerMove').textContent='';el('stage').setAttribute('aria-label','Coco');
   el('caption').textContent=t.choose;el('result').textContent='';
 }
 function showResult(result) {
   const {player,coco,winner}=result;
-  pose(coco,true);el('cocoMove').hidden=false;el('cocoMove').textContent=t.hands[coco];
+  showPose(gestures[coco]);el('cocoMove').hidden=false;el('cocoMove').textContent=t.hands[coco];
   el('stage').setAttribute('aria-label','Coco · '+t.hands[coco]);
   el('playerHand').textContent=hands[player];el('playerHand').classList.add('revealed');
   el('playerMove').textContent=t.hands[player];el('caption').textContent=t.count[2];
@@ -76,10 +75,8 @@ function tick(now) {
   if(i>=0) {
     const words=[...t.hands,t.invitation,...t.count];
     if(el('caption').textContent!==words[i]) el('caption').textContent=words[i];
-    // The forearm swings back down before the next beat. During the invitation it rests.
-    const raised=i!==3 && time<(i===2?onsets[2]+.58:onsets[i+1]-.22);
-    pose(i<3?i:0,raised);
   }
+  showPose(poseAt(time,i,reducedMotion.matches));
   frame=requestAnimationFrame(tick);
 }
 function play(player) {
