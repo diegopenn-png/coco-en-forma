@@ -1,4 +1,4 @@
-import {onsets} from './audio/cues.mjs?v=voz1';
+import {onsets} from './audio/cues.mjs?v=capitan1';
 
 export const gestures=['rock','paper','scissors'];
 

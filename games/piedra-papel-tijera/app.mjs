@@ -1,6 +1,6 @@
 import {copy,language,languages} from './locale.mjs';
-import {onsets} from './audio/cues.mjs?v=voz1';
-import {gestures,poseAt} from './poses.mjs?v=voz1';
+import {onsets} from './audio/cues.mjs?v=capitan1';
+import {gestures,poseAt} from './poses.mjs?v=capitan1';
 
 const el=id=>document.getElementById(id);
 const audio=el('chant'), stage=el('stage'), select=el('language');
