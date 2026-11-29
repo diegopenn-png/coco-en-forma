@@ -14,7 +14,7 @@ function attach() {
     const image=new Image();image.src='/share/premium-v160126/piedra-papel-tijera.jpg';image.loading='lazy';image.alt='';image.className='cocoOfficialThumb';
     art.append(image);
     const title=document.createElement(mini?'b':'h3');title.textContent=t.title;card.append(art,title);
-    const open=()=>location.assign(path+'?lang='+encodeURIComponent(lang)+'&v=reposo4');
+    const open=()=>location.assign(path+'?lang='+encodeURIComponent(lang)+'&v=voz1');
     if(!mini) {
       const button=document.createElement('button');button.type='button';button.className='btn cocoBotonJuego';button.textContent=t.choose;card.append(button);
     } else {card.tabIndex=0;card.setAttribute('role','link');card.addEventListener('keydown',e=>{if(e.target===card&&['Enter',' '].includes(e.key)){e.preventDefault();open();}});}

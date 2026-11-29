@@ -43,5 +43,5 @@ Promise.allSettled([
   import('./games/generala/entry.mjs?v=liga1'),
   import('./games/naval/entry.mjs?v=liga1'),
   import('./games/truco/entry.mjs?v=liga1'),
-  import('./games/piedra-papel-tijera/entry.mjs?v=reposo4')
+  import('./games/piedra-papel-tijera/entry.mjs?v=voz1')
 ]).then(function(){if(window.CocoFirstPaint)window.CocoFirstPaint.settled("catalog")});

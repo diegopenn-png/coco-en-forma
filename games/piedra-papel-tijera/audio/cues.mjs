@@ -1,2 +1,2 @@
-// Word onsets in the bundled Spanish chant, in seconds.
-export const onsets = [0.27, 0.86, 1.45, 2.38, 3.8, 4.36, 4.92];
+// Word onsets (seconds) in coco-es-emiliano.mp3: Piedra, papel, tijera, Saca, uno, dos, tres.
+export const onsets = [0.363, 0.953, 1.589, 2.224, 3.359, 3.904, 4.539];
