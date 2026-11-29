@@ -18,6 +18,51 @@ test('pardas respect the first won trick and triple ties respect mano',()=>{
  for(const t of [0,1]){assert.equal(handWinner([t,-1],1-t),t);assert.equal(handWinner([-1,t],1-t),t);
  assert.equal(handWinner([t,1-t,-1],1-t),t);assert.equal(handWinner([-1,-1,-1],t),t);}
 });
+function beforeCocosLastCard(humanCards,cocoCards){
+ const g=newMatch(['Diego','Coco'],15,()=>0);
+ g.original=[humanCards,cocoCards];
+ g.hands=g.original.map(cards=>cards.slice());
+ for(let i=0;i<5;i++){
+   const seat=actor(g);
+   move(g,seat,g.hands[seat][0]);
+ }
+ assert.equal(actor(g),1);
+ return g;
+}
+test('Coco calls a certain winning last card before playing it and waits for the reply',()=>{
+ for(const last of ['5-bastos','4-espadas']){
+   const g=beforeCocosLastCard(['4-copas','7-oros','4-oros'],['5-copas','4-bastos',last]);
+   for(const r of [0,.5,.99])assert.equal(bot(view(g,1),()=>r),'truco');
+   move(g,1,'truco');
+   assert.equal(actor(g),0);
+   assert.deepEqual(g.hands[1],[last]);
+   const refused=structuredClone(g);
+   move(refused,0,'decline');
+   assert.deepEqual(refused.scores,[0,1]);
+   const raised=structuredClone(g);
+   move(raised,0,'retruco');
+   move(raised,1,bot(view(raised,1),()=>.99));
+   assert.equal(raised.pending.last,'cuatro');
+   move(raised,0,'accept');
+   move(raised,1,bot(view(raised,1)));
+   assert.deepEqual(raised.scores,[0,4]);
+   move(g,0,'accept');
+   assert.equal(bot(view(g,1),()=>0),last);
+   move(g,1,last);
+   assert.deepEqual(g.scores,[0,2]);
+ }
+});
+test('Coco plays out a known loss, including a third parda that goes to mano',()=>{
+ for(const [human,coco] of [
+   [['4-copas','7-oros','1-espadas'],['5-copas','4-bastos','1-bastos']],
+   [['5-copas','7-copas','6-copas'],['5-oros','7-bastos','6-oros']]
+ ]){
+   const g=beforeCocosLastCard(human,coco);
+   for(const r of [0,.5,.99])assert.equal(bot(view(g,1),()=>r),coco[2]);
+   move(g,1,coco[2]);
+   assert.deepEqual(g.scores,[1,0]);
+ }
+});
 test('interrupted truco, envido escalation, refusal and the right to raise',()=>{
  const g=newMatch(names(4),30,()=>0);
  move(g,0,'truco');move(g,1,'envido');move(g,2,'envido');move(g,3,'real');move(g,0,'falta');move(g,1,'decline');

@@ -1,4 +1,4 @@
-import {actor,bot,calls,deck,envido,newMatch,move,view} from './engine.mjs?v=mesa-3';
+import {actor,bot,calls,deck,envido,newMatch,move,view} from './engine.mjs?v=mesa-4';
 import {hex,request} from './online.mjs';
 import {getLanguage,setLanguage,messages} from './locale.mjs?v=mesa-5';
 import {cue,muteSound,resetTableSound,tableSound,unlockSound} from './sound.mjs?v=mesa-2';

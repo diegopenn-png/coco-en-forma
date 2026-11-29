@@ -86,18 +86,23 @@ function nextSeat(g,s,eligible) {
   }
   return null;
 }
+function trickResult(table) {
+  const max=Math.max(...table.map(x=>strength(x.card)));
+  const best=table.filter(x=>strength(x.card)===max);
+  const lead=best[0].seat;
+  const winner=best.every(x=>x.seat%2===lead%2) ? lead%2 : -1;
+  return {winner,lead};
+}
 function finishTurn(g,s) {
   const next=nextSeat(g,s,i=>!g.table.some(play=>play.seat===i));
   if(next!==null){g.turn=next;return;}
-  const max=Math.max(...g.table.map(x=>strength(x.card)));
-  const best=g.table.filter(x=>strength(x.card)===max);
-  const winner=best.every(x=>x.seat%2===best[0].seat%2) ? best[0].seat%2 : -1;
+  const {winner,lead}=trickResult(g.table);
   g.tricks.push(winner);g.lastTable=g.table;g.table=[];
   record(g,{type:'trick',team:winner});
   const result=handWinner(g.tricks,g.mano%2);
   if(result!==null)endHand(g,result);
   else {
-    if(winner!==-1)g.lead=best[0].seat;
+    if(winner!==-1)g.lead=lead;
     else if(g.folded.includes(g.lead))g.lead=nextSeat(g,g.lead,()=>true);
     g.turn=g.lead;
   }
@@ -183,9 +188,18 @@ export function bot(v,random=Math.random) {
     if(v.myEnvido>=31 && options.includes('real') && r<0.45)return 'real';
     return v.myEnvido>=(v.pending.last==='falta'?29:24)||r<0.17?'accept':'decline';
   }
+  const raise=raises.find(x=>options.includes(x));
+  if(v.tricks.length===2 && v.turn===v.seat && v.cards.length===1 &&
+     v.table.length+1===v.names.length-(v.folded?.length??0)) {
+    const card=v.cards[0];
+    const {winner}=trickResult([...v.table,{seat:v.seat,card}]);
+    const winsHand=handWinner([...v.tricks,winner],v.mano%2)===v.seat%2;
+    if(winsHand && raise)return raise;
+    if(v.pending)return winsHand?'accept':'decline';
+    return card;
+  }
   if(v.pending) {
     if(options.includes('envido')&&v.myEnvido>=27)return 'envido';
-    const raise=raises.find(x=>options.includes(x));
     if(raise&&highest>=11&&r<0.35)return raise;
     return highest>=5||r<0.32?'accept':'decline';
   }
@@ -193,7 +207,6 @@ export function bot(v,random=Math.random) {
     const opening=v.seat===v.mano && !v.events.length && !v.table.length && !v.tricks.length;
     if(opening ? v.myEnvido>=20 : v.myEnvido>=26||r<0.09)return 'envido';
   }
-  const raise=raises.find(x=>options.includes(x));
   if(raise&&((highest>=9&&r<0.55)||r<0.04))return raise;
   const sorted=v.cards.slice().sort((a,b)=>strength(a)-strength(b));
   if(!v.table.length)return sorted[r<0.5?sorted.length-1:0];
