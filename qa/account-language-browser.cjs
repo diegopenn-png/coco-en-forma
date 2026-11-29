@@ -293,6 +293,16 @@ async function run(browser, origin, standalone) {
     await page.reload({waitUntil:'domcontentloaded'});await picker.waitFor();
     await page.waitForFunction(()=>document.documentElement.lang==='en');
     assert.equal(await picker.inputValue(),'en');
+    const gestureCard=page.locator('.cocoGameCard[data-coco-gestos-entry]');
+    for (const target of ['.cocoBotonJuego','.cocoOfficialThumbBox']) {
+      await controls.first().click();
+      await gestureCard.locator(target).tap();
+      await page.waitForURL(url=>url.pathname==='/games/piedra-papel-tijera/');
+      assert.equal(new URL(page.url()).searchParams.get('lang'),'en');
+      await page.locator('#choices button').first().waitFor();
+      await page.goBack({waitUntil:'domcontentloaded'});
+      await picker.waitFor();
+    }
     await page.locator('#cocoApp > [data-coco-account-header] .fin > button').tap();
     await page.locator('.loginCard').waitFor();
     const publicPicker=page.locator('body > [data-coco-language-menu] select');

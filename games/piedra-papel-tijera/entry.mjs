@@ -16,6 +16,8 @@ function attach() {
     const title=document.createElement(mini?'b':'h3');title.textContent=t.title;card.append(art,title);
     const open=()=>location.assign(path+'?lang='+encodeURIComponent(lang)+'&v=capitan1');
     if(!mini) {
+      // The catalogue checks this state before passing a play-button click to the card.
+      card.dataset.cocoDailyState='tool';
       const button=document.createElement('button');button.type='button';button.className='btn cocoBotonJuego';button.textContent=t.choose;card.append(button);
     } else {card.tabIndex=0;card.setAttribute('role','link');card.addEventListener('keydown',e=>{if(e.target===card&&['Enter',' '].includes(e.key)){e.preventDefault();open();}});}
     card.addEventListener('click',e=>{e.stopPropagation();open();});anchor.after(card);
