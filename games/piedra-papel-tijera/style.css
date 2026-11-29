@@ -8,6 +8,7 @@
   overflow:hidden;
   background:#16233a url('./art/poses.webp') 0 0 / 300% 200% no-repeat;
 }
+.stage[data-pose="rest"]{background-image:url('./art/reposo.webp');background-size:100% 100%}
 .stage[data-pose="low"]{background-position:50% 0}
 .stage[data-pose="mid"]{background-position:100% 0}
 .stage[data-pose="rock"]{background-position:0 100%}
