@@ -58,6 +58,16 @@ async function run(browser, origin, standalone) {
     async function catalog(selector) {
       const cards=page.locator(selector);
       await cards.locator('[data-coco-truco-entry]').waitFor();
+      // Entry modules restore their neighbours in animation frames after logout.
+      // Wait for that visible order before comparing the two catalogues.
+      await page.waitForFunction(selector=>{
+        const grid=document.querySelector(selector);
+        const expected=['bank','city','generala','naval','truco','explora'];
+        const sequence=Array.from(grid?.children||[])
+          .filter(card=>!card.hasAttribute('data-coco-suggestion'))
+          .flatMap(card=>expected.filter(id=>card.hasAttribute('data-coco-'+id+'-entry')));
+        return sequence.join(',')===expected.join(',');
+      },selector,{timeout:10000});
       assert.equal(await cards.locator('[data-coco-gestos-entry]').count(),0,'Retired game is absent from the catalogue');
       return cards.evaluate(grid=>Array.from(grid.children).flatMap(card=>{
         const extensions=[['cocoChessEntry','ajedrez'],['cocoCityEntry','ciudad'],['cocoGeneralaEntry','generala'],['cocoNavalEntry','naval'],['cocoTrucoEntry','truco']];
