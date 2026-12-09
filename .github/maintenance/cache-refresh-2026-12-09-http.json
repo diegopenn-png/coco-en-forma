@@ -1,0 +1,62 @@
+[
+  {
+    "checked_at": "2026-12-09T20:34:43.414246+01:00",
+    "url": "https://cocoenforma.com/sw.js",
+    "final": "https://cocoenforma.com/sw.js",
+    "status": 200,
+    "new_version": true,
+    "sha256": "d4ff621a50b3839986992862b234e88436d20915be1d82bff16ed01755939b17",
+    "matches_tested_source": true,
+    "headers": {
+      "last-modified": "Wed, 09 Dec 2026 19:32:17 GMT",
+      "etag": "\"6b19acc1-4e17\"",
+      "cache-control": "max-age=600",
+      "age": "15"
+    }
+  },
+  {
+    "checked_at": "2026-12-09T20:34:43.504917+01:00",
+    "url": "https://cocoenforma.com/",
+    "final": "https://cocoenforma.com/",
+    "status": 200,
+    "new_version": true,
+    "sha256": "ddb132336f46f10baae813e9b37a631e3fc8a1bc8cf0df45d6675c6930d9b604",
+    "matches_tested_source": true,
+    "headers": {
+      "last-modified": "Wed, 09 Dec 2026 19:32:18 GMT",
+      "etag": "\"6b19acc2-d219e\"",
+      "cache-control": "max-age=600",
+      "age": "0"
+    }
+  },
+  {
+    "checked_at": "2026-12-09T20:34:43.426822+01:00",
+    "url": "https://cocoenforma.com/coco-v152-pwa.js",
+    "final": "https://cocoenforma.com/coco-v152-pwa.js",
+    "status": 200,
+    "new_version": true,
+    "sha256": "521921552bd614c0b74e7ed58821c3a2d5b362d019aa674c2b653669494404cd",
+    "matches_tested_source": true,
+    "headers": {
+      "last-modified": "Wed, 09 Dec 2026 19:33:30 GMT",
+      "etag": "\"6b19ad0a-da5\"",
+      "cache-control": "max-age=600",
+      "age": "0"
+    }
+  },
+  {
+    "checked_at": "2026-12-09T20:34:43.413831+01:00",
+    "url": "https://www.cocoenforma.com/sw.js",
+    "final": "https://cocoenforma.com/sw.js",
+    "status": 200,
+    "new_version": true,
+    "sha256": "d4ff621a50b3839986992862b234e88436d20915be1d82bff16ed01755939b17",
+    "matches_tested_source": true,
+    "headers": {
+      "last-modified": "Wed, 09 Dec 2026 19:32:17 GMT",
+      "etag": "\"6b19acc1-4e17\"",
+      "cache-control": "max-age=600",
+      "age": "15"
+    }
+  }
+]
