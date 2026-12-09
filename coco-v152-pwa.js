@@ -2,7 +2,7 @@
 (function(root){
   "use strict";
   var VERSION="160.100.0-family-profile-reports";
-  var SW_TAG="160118-r1";
+  var SW_TAG="20261209-cache-v1";
   root.__COCO_PWA_MANAGER_VERSION__=VERSION;
   function isStandalone(){try{return Boolean((root.matchMedia&&root.matchMedia("(display-mode: standalone)").matches)||root.navigator.standalone===true)}catch(_){return false}}
   function dispatchReady(registration){try{root.dispatchEvent(new CustomEvent("coco:pwa-ready",{detail:{version:VERSION,standalone:isStandalone(),registration:Boolean(registration)}}))}catch(_){}}
@@ -33,7 +33,16 @@
       }
       offerUpdate(registration.waiting);
       registration.addEventListener("updatefound",function(){var worker=registration.installing;if(!worker)return;worker.addEventListener("statechange",function(){if(worker.state==="installed")offerUpdate(worker)})});
-      if(navigator.onLine!==false)try{registration.update()}catch(_){}
+      var lastUpdateCheck=0;
+      function checkForUpdate(){
+        if(navigator.onLine===false||document.visibilityState==="hidden"||Date.now()-lastUpdateCheck<30000)return;
+        lastUpdateCheck=Date.now();
+        try{registration.update().catch(function(){})}catch(_){}
+      }
+      root.addEventListener("pageshow",checkForUpdate);
+      root.addEventListener("online",checkForUpdate);
+      document.addEventListener("visibilitychange",checkForUpdate);
+      checkForUpdate();
       dispatchReady(registration)
     }).catch(function(){dispatchReady(null)})
   }

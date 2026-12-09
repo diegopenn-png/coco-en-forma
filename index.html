@@ -1191,7 +1191,7 @@ body{min-height:100dvh}
       location.reload();
     }
     window.addEventListener("load", function () {
-      navigator.serviceWorker.register(new URL("sw.js?v=160118-r1",document.baseURI).href,{scope:new URL("./",document.baseURI).pathname,updateViaCache:"none"}).then(function (registration) {
+      navigator.serviceWorker.register(new URL("sw.js?v=20261209-cache-v1",document.baseURI).href,{scope:new URL("./",document.baseURI).pathname,updateViaCache:"none"}).then(function (registration) {
         function offerUpdate(worker) {
           if (!worker || !hadController || document.querySelector(".cocoV134Update")) return;
           var app = document.getElementById("cocoApp") || document.body, button = document.createElement("button");
@@ -1213,7 +1213,16 @@ body{min-height:100dvh}
             if (worker.state === "installed") offerUpdate(worker);
           });
         });
-        if (navigator.onLine !== false) try { registration.update(); } catch (_) {}
+        var lastUpdateCheck = 0;
+        function checkForUpdate() {
+          if (navigator.onLine === false || document.visibilityState === "hidden" || Date.now() - lastUpdateCheck < 30000) return;
+          lastUpdateCheck = Date.now();
+          try { registration.update().catch(function () {}); } catch (_) {}
+        }
+        window.addEventListener("pageshow", checkForUpdate);
+        window.addEventListener("online", checkForUpdate);
+        document.addEventListener("visibilitychange", checkForUpdate);
+        checkForUpdate();
       }).catch(function () {});
       navigator.serviceWorker.addEventListener("controllerchange", reloadForUpdate);
     });
