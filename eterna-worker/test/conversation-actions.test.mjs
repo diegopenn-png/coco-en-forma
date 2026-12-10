@@ -6,7 +6,7 @@ import {harness} from './sprint-harness.mjs';
 const plain = value => JSON.parse(JSON.stringify(value));
 function api() {
   const h = harness({enabled:false, factory:false});
-  const methods = vm.runInContext('({comprehensionRequest,contextualCheckRequest,answerThenCheckRequest,requestedCheckForTurn,turnRelation,contextualAcademicScope,learningActivityContext,sanitizePedagogicalState,normalizeRequestedCheckOutput,normalizeAnswerFeedback,singleStudentAct,expectedIdeaMatch,deterministicPendingNumericTurn,validCheckBlock,remainingCheckBatch,assessmentContextForTurn,assessmentPedagogicalState,coherentAnswerVerification,verifySchemaForTurn,tutorSchemaForTurn,tutorTurnInstruction,buildPedagogicalState})',h.sandbox);
+  const methods = vm.runInContext('({comprehensionRequest,contextualCheckRequest,answerThenCheckRequest,requestedCheckForTurn,turnRelation,contextualAcademicScope,learningActivityContext,sanitizePedagogicalState,normalizeRequestedCheckOutput,normalizeAnswerFeedback,singleStudentAct,expectedIdeaMatch,deterministicPendingNumericTurn,validCheckBlock,remainingCheckBatch,structuredValueMatchesSchema,assessmentContextForTurn,assessmentPedagogicalState,coherentAnswerVerification,verifySchemaForTurn,tutorSchemaForTurn,tutorTurnInstruction,buildPedagogicalState})',h.sandbox);
   return {...h, methods};
 }
 const pending = '¿Qué transporta la sangre hasta las células?';
@@ -296,4 +296,50 @@ test('HTTP independent correction replaces a false partial grade before advancin
   assert.match(secondPrompt,/"student_answer_assessment":"correct"/);
   await h.drain();
   assert.deepEqual(h.inferences,[]);
+});
+
+
+test('an explicit question block keeps its requested material without requiring a previous lesson',async()=>{
+  const h=api(),text='Hazme tres preguntas juntas: una sobre lo que la sangre lleva a las células, otra sobre qué órgano la impulsa y otra sobre lo que recoge de las células.';
+  const material='una sobre lo que la sangre lleva a las células, otra sobre qué órgano la impulsa y otra sobre lo que recoge de las células.';
+  const request=h.methods.comprehensionRequest(text);
+  assert.equal(request.requested_material,material);
+  assert.equal(request.question_count,3);
+  const actual=vm.runInContext('({tutor,verify})',h.sandbox);
+  h.sandbox.explicitMaterialCalls=[];
+  vm.runInContext(`structured=async(_env,args)=>{explicitMaterialCalls.push(JSON.parse(JSON.stringify(args)));return{data:{},usage:{}};};`,h.sandbox);
+  const pedState=h.methods.sanitizePedagogicalState({},'explain'),ctx={base:{edad:10},profile:{stage:'primaria',school_year:'5º de Primaria'},memory:[],mastery:[]};
+  const args={text,image:null,mode:'explain',ctx,scope:{scope:'school',subject:null,concept:null,conversation_request:request},history:[],curriculum:[],mathCheck:null,vision:null,externalEvidence:null,modeState:{},practiceTarget:null,pedState,turnRel:'check_request',factAnchor:null,directKnowledge:false,repetitionGuard:null,answerAnchor:null};
+  await actual.tutor(h.env,args);
+  await actual.verify(h.env,{...args,tutorOutput:{reply:'Vamos a comprobarlo.',check_question:three.join('\n'),expected_key_ideas:[]}});
+  assert.equal(h.sandbox.explicitMaterialCalls.length,2);
+  const call=h.sandbox.explicitMaterialCalls[0],schema=call.schema;
+  assert.equal(schema.properties.check_question.type,'string');
+  assert.equal(h.methods.structuredValueMatchesSchema(null,schema.properties.check_question),false,'the null check from smoke C must be rejected before normalization');
+  assert.equal(h.methods.structuredValueMatchesSchema('offer_continuation',schema.properties.tutor_act),false);
+  assert.equal(h.methods.structuredValueMatchesSchema('ask_open',schema.properties.tutor_act),true);
+  assert.ok(!schema.properties.expected_answer_type.enum.includes('none'));
+  assert.deepEqual(plain(schema.properties.conversation_stage.enum),['awaiting_student_answer']);
+  for(const sent of h.sandbox.explicitMaterialCalls){
+    const prompt=sent.input[0].content.map(part=>part.text||'').join('\n');
+    assert.ok(prompt.includes(JSON.stringify(material)),'both tutor and verifier retain every requested subtopic');
+  }
+  assert.deepEqual(h.inferences,[]);
+});
+
+test('known material forces a question act in every mode while an unspecified check still allows clarification',()=>{
+  const {methods:a}=api(),text='Hazme dos preguntas juntas: una sobre el sujeto y otra sobre el predicado.',request=a.comprehensionRequest(text);
+  assert.equal(request.requested_material,'una sobre el sujeto y otra sobre el predicado.');
+  assert.equal(a.comprehensionRequest('Hazme   dos   preguntas juntas: una sobre el sujeto y otra sobre el predicado.').requested_material,request.requested_material,'source indices must remain stable when whitespace is normalized elsewhere');
+  for(const mode of ['homework','ask','review','explain','exam','practice']){
+    const schema=a.tutorSchemaForTurn({mode,scope:{conversation_request:request},pedState:{},turnRel:'check_request'});
+    assert.equal(schema.properties.check_question.type,'string',mode);
+    assert.ok(!schema.properties.tutor_act.enum.includes('offer_continuation'),mode);
+  }
+  for(const text of ['Hazme tres preguntas','Hazme una pregunta sobre lo aprendido','Hazme una pregunta sobre lo que acabas de explicar']){
+    const request=a.comprehensionRequest(text);
+    assert.equal(request.requested_material,undefined,text);
+    const schema=a.tutorSchemaForTurn({mode:'explain',scope:{conversation_request:request},pedState:{},turnRel:'check_request'});
+    assert.ok(schema.properties.check_question.type.includes('null'),text);
+  }
 });

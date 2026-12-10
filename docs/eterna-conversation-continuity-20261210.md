@@ -10,6 +10,7 @@ Después de publicar la conversación natural de PR169 se reprodujeron tres fami
 - Tratar una petición de ayuda tras «no sé» como ayuda contextual, sin inventar una respuesta del alumno que calificar.
 - Conservar los números y las preguntas restantes de un bloque. Los índices identifican intentos; solo la evaluación semántica verificada permite completar una pregunta. Un índice vacío, una interrogación o «no sé» no avanzan.
 - Evitar que el fallback de «otra pregunta» vuelva a insertar la pregunta anterior.
+- Conservar los subtemas de una petición explícita de preguntas, también al empezar sin historial. El contrato exige una pregunta real cuando hay material para formularla; solo pide aclaración si falta tanto tema como contexto.
 - Evaluar únicamente lo que pide la pregunta contestada: una identificación no exige una justificación no solicitada, y las preguntas todavía no respondidas no hacen incompleta la respuesta actual. Tutor y verificador reciben el mismo contexto reducido; las claves de un bloque solo se asignan si están numeradas explícitamente.
 - Pedir al verificador su propia evaluación y feedback. Si discrepa del tutor, corregir la etiqueta, el texto y el feedback juntos y volver a verificarlos antes de avanzar el bloque.
 - Propagar la cancelación al POST y al polling y comprobar la generación de la petición antes de aplicar datos o cambiar la interfaz. Preservar la reanudación válida tras recarga para el mismo usuario, modo y sesión.
