@@ -8,7 +8,7 @@
   if(root.__ETERNA_EXPERIENCE_V16049__)return;
   root.__ETERNA_EXPERIENCE_V16049__=true;
 
-  var VERSION="160.100.133-conversation-continuity";
+  var VERSION="160.100.134-context-repair";
   var LOAD_INTENT=String(root.__COCO_ETERNA_LOAD_INTENT__||"idle");
   var PENDING_JOB_KEY="coco_eterna_pending_job_v16074";
   var BACKGROUND_JOB_TTL_MS=5*60*1000;
@@ -636,17 +636,21 @@
 
   function enhanceRetryableVerification(c){
     if(!c)return;
-    var rows=c.querySelectorAll(".eternaV159Msg.assistant");
-    rows.forEach(function(row){
-      if(row.querySelector("[data-et-retry-verification]"))return;
-      var bubble=row.querySelector(".eternaV159Bubble"),txt=norm(bubble&&bubble.textContent);
-      if(txt.indexOf("problema temporal para comprobar")<0)return;
-      var user=findPreviousUser(row),userBubble=user&&user.querySelector(".eternaV159Bubble"),question=clean(userBubble&&userBubble.textContent);
-      if(!question)return;
-      var b=document.createElement("button");b.type="button";b.setAttribute("data-et-retry-verification","");b.className="eternaV160RetryVerification";b.textContent="Intentar de nuevo";
-      b.onclick=function(){var o=overlay(),i=o&&o.querySelector("[data-et-input]"),send=o&&o.querySelector("[data-et-send]");if(!i||!send)return;i.value=question;i.dispatchEvent(new Event("input",{bubbles:true}));send.click()};
-      bubble.appendChild(b)
-    })
+    var rows=c.querySelectorAll(".eternaV159Msg"),last=rows[rows.length-1];
+    function current(row){var retry=row&&row.__eternaVerificationRetry;return Boolean(row&&row===last&&row.isConnected&&c.contains(row)&&retry&&retry.retryable===true&&retry.verification_status==="verification_conflict"&&retry.isCurrent())}
+    c.querySelectorAll("[data-et-retry-verification]").forEach(function(button){if(!current(button.closest(".eternaV159Msg")))button.remove()});
+    if(!current(last)||last.querySelector("[data-et-retry-verification]"))return;
+    var bubble=last.querySelector(".eternaV159Bubble"),retry=last.__eternaVerificationRetry;
+    if(!bubble)return;
+    var b=document.createElement("button");b.type="button";b.setAttribute("data-et-retry-verification","");b.className="eternaV160RetryVerification";b.textContent=(root.CocoLocale&&typeof root.CocoLocale.t==="function"?root.CocoLocale.t("Intentar de nuevo"):null)||"Intentar de nuevo";
+    b.onclick=function(){
+      var latest=c.querySelectorAll(".eternaV159Msg");last=latest[latest.length-1];
+      if(!current(b.closest(".eternaV159Msg"))){b.remove();return}
+      b.disabled=true;
+      var pending=retry.send();
+      if(pending&&typeof pending.then==="function")pending.then(queueNormalize,queueNormalize);else queueNormalize()
+    };
+    bubble.appendChild(b)
   }
   function perfMark(name){try{performance.mark(name)}catch(e){}}
   function perfMeasure(name,start,end){try{performance.measure(name,start,end)}catch(e){}}

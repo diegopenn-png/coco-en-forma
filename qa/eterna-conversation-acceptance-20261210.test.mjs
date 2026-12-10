@@ -39,10 +39,11 @@ function academicScope(subject='Ciencias Naturales',concept='la sangre',override
     sensitive_topic:false,unsafe_action:false,...overrides};
 }
 
-function fixtureChat(fixtures, {scopes={},locale='es',translations={},settings={}}={}) {
+function fixtureChat(fixtures, {scopes={},locale='es',translations={},settings={},verifications={}}={}) {
   const h=harness({enabled:false,factory:false,...settings});
   const actualTutor=vm.runInContext('tutor',h.sandbox);
   h.sandbox.acceptanceFixtures=plain(fixtures);
+  h.sandbox.acceptanceVerifications=plain(verifications);
   h.sandbox.acceptanceScopes=plain(scopes);
   h.sandbox.acceptanceDefaultScope=academicScope();
   h.sandbox.acceptanceTutorTurns=[];
@@ -75,8 +76,9 @@ function fixtureChat(fixtures, {scopes={},locale='es',translations={},settings={
       if(!data)throw Error('Missing synthetic tutor fixture for '+args.text);
       return {data:JSON.parse(JSON.stringify(data)),usage:{}};
     };
-    verify=async()=>({data:{verdict:'verified',verified:true,
-      requires_clarification:false,blocking:false,issues:[],corrected_reply:null},usage:{}});
+    verify=async(_env,args)=>({data:acceptanceVerifications[args.text]
+      ?JSON.parse(JSON.stringify(acceptanceVerifications[args.text]))
+      :{verdict:'verified',verified:true,requires_clarification:false,blocking:false,issues:[],corrected_reply:null},usage:{}});
     translateTutorText=async(_env,text,from,to)=>{
       acceptanceTranslationCalls.push({text,from,to});
       const key=from+'>'+to+':'+text;
@@ -265,6 +267,10 @@ for(const text of ['Cuéntame más y hazme 3 preguntas','Sin cuéntame más y ha
 test(`three requested questions survive as one coherent block: ${text}`,async()=>{
   const questions='1. ¿Qué lleva la sangre a las células?\n2. ¿Qué órgano impulsa la sangre?\n3. ¿Qué recoge la sangre de las células?';
   const studentAnswer='1. Oxígeno y nutrientes. 2. El corazón. 3. Desechos.';
+  const items=[{question_number:1,assessment:'correct'},{question_number:2,assessment:'correct'},{question_number:3,assessment:'correct'}];
+  const feedback={correct_part:'Las tres respuestas están bien.',correction:null,
+    complete_answer:'La sangre lleva oxígeno y nutrientes, el corazón la impulsa y recoge los desechos de las células.',
+    explanation:'Has identificado lo que transporta, qué la impulsa y lo que recoge.'};
   const h=fixtureChat({'Explícame la sangre':response(),[text]:check({
     reply:'El corazón impulsa la sangre por los vasos sanguíneos. Ahora comprueba lo que entendiste.',
     check_question:questions,expected_answer_type:'open',
@@ -273,7 +279,10 @@ test(`three requested questions survive as one coherent block: ${text}`,async()=
       // One fixture deliberately carries stale model metadata. A fully correct
       // explanation-mode check must still close instead of resurrecting it.
       check_question:text.includes('3pre')?null:questions,
-      student_answer_assessment:'correct',conversation_stage:'complete',tutor_act:'correct',new_explained_points:[]})});
+      student_answer_assessment:'correct',answer_feedback:feedback,item_assessments:items,
+      conversation_stage:'complete',tutor_act:'correct',new_explained_points:[]})},
+    {verifications:{[studentAnswer]:{verdict:'verified',verified:true,requires_clarification:false,blocking:false,
+      issues:[],corrected_reply:null,student_answer_assessment:'correct',answer_feedback:feedback,item_assessments:items}}});
   await h.send('Explícame la sangre',{action:'new_topic'});
   const {data}=await h.send(text,{intent:'request_check',directive:'ASK_CHECK'});
   assert.equal((data.check_question?.match(/\?/g)||[]).length,3);

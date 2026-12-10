@@ -86,7 +86,7 @@ test("web entrypoint and Service Worker invalidate the corrected assets together
 });
 
 test("the canonical client accepts only text and transcribed voice", () => {
-  assert.match(client, /160\.100\.133-conversation-continuity/);
+  assert.match(client, /160\.100\.134-context-repair/);
   assert.match(client, /data-et-input/);
   assert.match(client, /data-et-mic/);
   assert.match(client, /allow_image_input:false/);

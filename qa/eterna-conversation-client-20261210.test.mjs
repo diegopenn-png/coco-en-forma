@@ -84,13 +84,14 @@ async function fixture(seed = {}) {
         await new Promise(resolve => { window.releaseChat = resolve; });
       }
       if (next.fail) return new Response(JSON.stringify({ error: 'ETERNA_BACKEND_ERROR' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
-      const qid = next.check_question ? 'question:fixture-' + requests.length : null;
+      const retryableConflict = next.retryable === true && next.verification_status === 'verification_conflict';
+      const qid = retryableConflict ? request.activity_state.question_id : next.check_question ? 'question:fixture-' + requests.length : null;
       const previous = request.activity_state;
       const assessment = next.student_answer_assessment || 'not_applicable';
       const activity = { ...previous, phase: qid ? 'WAIT' : 'ASK', question_id: qid,
         last_action_id: request.client_turn_id, partial_count: previous.partial_count + (assessment === 'partial' ? 1 : 0),
         correct_count: previous.correct_count + (assessment === 'correct' ? 1 : 0), incorrect_count: previous.incorrect_count + (assessment === 'incorrect' ? 1 : 0) };
-      const pedagogical = { ...request.pedagogical_state, active_topic: next.concept || 'la sangre', active_concept: next.concept || 'la sangre', active_subject: next.subject || 'CIENCIAS_NATURALES',
+      const pedagogical = retryableConflict ? { ...request.pedagogical_state, student_answer_assessment: 'not_applicable' } : { ...request.pedagogical_state, active_topic: next.concept || 'la sangre', active_concept: next.concept || 'la sangre', active_subject: next.subject || 'CIENCIAS_NATURALES',
         pending_question: next.check_question || null, pending_question_id: qid, expected_answer_type: qid ? 'open' : 'none',
         expected_key_ideas: qid ? ['oxígeno', 'nutrientes'] : [], last_student_intent: next.intent || (assessment === 'not_applicable' ? 'continue' : 'answer'),
         last_tutor_act: qid ? 'ask_open' : 'explain', student_answer_assessment: assessment, explained_points: [next.concept || 'la sangre'], known_points: [] };
@@ -135,6 +136,96 @@ async function send(page, text, response, voice = false) {
 async function lastBubble(page) {
   return page.locator('.eternaV159Msg.assistant .eternaV159Bubble').last().textContent();
 }
+
+const retryableExplanation = 'Estoy teniendo un problema temporal para comprobar esta explicación. Puedes intentarlo de nuevo sin volver a escribirla.';
+
+test('a verification retry from an earlier question cannot submit its old answer against a later question', async () => {
+  const { page, errors } = await fixture();
+  try {
+    const first = '¿Qué lleva la sangre a las células?';
+    await send(page, 'Hazme una pregunta sobre la sangre', { reply: 'Vamos a comprobarlo.', check_question: first });
+    await send(page, 'Oxígeno y nutrientes', { reply: retryableExplanation, verification_status: 'verification_conflict', retryable: true, check_question: first });
+    assert.equal(await page.locator('[data-et-retry-verification]').count(), 1);
+    await page.evaluate(() => { window.obsoleteRetry = document.querySelector('[data-et-retry-verification]'); });
+    await send(page, 'Hazme otra pregunta sobre el corazón', { reply: 'Vamos con otra pregunta.', check_question: '¿Qué órgano impulsa la sangre?' });
+    await page.evaluate(async () => {
+      document.querySelector('[data-et-input]').value = 'Mi siguiente pregunta sin enviar';
+      replies.push({ reply: 'Esta respuesta antigua no debe enviarse.', student_answer_assessment: 'incorrect' });
+      obsoleteRetry.click();
+      for (let attempt = 0; attempt < 10; attempt++) await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    const after = await page.evaluate(() => ({ requests: requests.length, question: __qa.state.pedagogicalState.pending_question, input: document.querySelector('[data-et-input]').value }));
+    assert.equal(after.requests, 3, 'an obsolete retry must never grade the previous answer against the current question');
+    assert.equal(after.question, '¿Qué órgano impulsa la sangre?');
+    assert.equal(after.input, 'Mi siguiente pregunta sin enviar');
+    assert.equal(await page.locator('[data-et-retry-verification]').count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('verification retry eligibility uses response metadata in every mode and translated reply', async t => {
+  for (const [mode, reply] of [
+    ['homework', 'Estoy teniendo un problema temporal para comprobar este ejercicio. Puedes intentarlo de nuevo sin volver a escribirlo.'],
+    ['ask', 'Estoy teniendo un problema temporal para comprobar esta respuesta. Puedes intentarlo de nuevo.'],
+    ['review', 'Estoy teniendo un problema temporal para comprobar esta corrección. Puedes intentarlo de nuevo.'],
+    ['explain', retryableExplanation],
+    ['exam', 'Estoy teniendo un problema temporal para preparar esta pregunta. Puedes intentarlo de nuevo.'],
+    ['practice', 'Estoy teniendo un problema temporal para comprobar esta práctica. Puedes intentarlo de nuevo.'],
+    ['explain', 'I am having temporary trouble checking this explanation. You can try again.'],
+    ['explain', 'Ich kann diese Erklärung gerade nicht prüfen. Versuche es noch einmal.']
+  ]) await t.test(mode + ': ' + reply.slice(0, 25), async () => {
+    const { page, errors } = await fixture();
+    try {
+      await page.evaluate(mode => {
+        __qa.state.mode = mode;
+        __qa.state.activities[mode] = EternaStateContractV3.createActivityState({ mode, session_id: 'session:retry-' + mode, difficulty: 2 });
+        __qa.state.pedagogicalState.current_mode = mode;
+      }, mode);
+      const question = '¿Qué órgano impulsa la sangre?';
+      await send(page, 'Hazme una pregunta', { reply: 'Vamos a comprobarlo.', check_question: question });
+      await send(page, 'El corazón', { reply, verification_status: 'verification_conflict', retryable: true, check_question: question });
+      assert.equal(await page.locator('[data-et-retry-verification]').count(), 1);
+      await send(page, 'Hazme otra pregunta', { reply: retryableExplanation, verification_status: 'verified', retryable: false });
+      assert.equal(await page.locator('[data-et-retry-verification]').count(), 0, 'matching words alone cannot offer a retry');
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+});
+
+test('the current verification retry keeps the original text, question and session', async () => {
+  const { page, errors } = await fixture();
+  try {
+    await page.evaluate(() => { window.CocoLocale = { tag: 'en', t: source => source === 'Intentar de nuevo' ? 'Try again' : source }; });
+    const question = '1. What does blood carry to the cells?\n2. What organ pumps blood?';
+    const text = '1. Oxygen and nutrients.\n2. The heart.';
+    await send(page, 'Ask me two questions', { reply: 'Let us check it.', check_question: question });
+    await send(page, text, { reply: 'I am having temporary trouble checking these answers.', verification_status: 'verification_conflict', retryable: true, check_question: question,
+      canonical_turn: { text: '1. Oxígeno y nutrientes.\n2. El corazón.', reply: retryableExplanation, check_question: '1. ¿Qué lleva la sangre a las células?\n2. ¿Qué órgano impulsa la sangre?' } });
+    assert.equal(await page.locator('[data-et-retry-verification]').textContent(), 'Try again');
+    const original = await page.evaluate(() => requests.at(-1));
+    await page.evaluate(async () => {
+      replies.push({ reply: 'Correcto: el corazón.', student_answer_assessment: 'correct' });
+      document.querySelector('[data-et-retry-verification]').click();
+      for (let attempt = 0; attempt < 30; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        if (requests.length === 3 && !__qa.state.busy) break;
+      }
+      ETERNA_EXPERIENCE_V16049.normalize();
+    });
+    const retry = await page.evaluate(() => requests.at(-1));
+    assert.equal(retry.text, original.text);
+    assert.equal(retry.student_action, 'answer');
+    assert.equal(retry.answered_question_id, original.answered_question_id);
+    assert.equal(retry.session_id, original.session_id);
+    assert.notEqual(retry.client_turn_id, original.client_turn_id, 'a successful conflict response is retried as a fresh turn');
+    assert.equal(retry.text, text, 'translated canonical history cannot replace or flatten the original answer');
+    const persisted = await page.evaluate(() => JSON.stringify(sessionStorage.dump()));
+    assert.ok(!persisted.includes('Oxygen') && !persisted.includes('retry_request'), 'retry context stays ephemeral');
+    assert.equal(await page.locator('[data-et-retry-verification]').count(), 0);
+    assert.equal(await lastBubble(page), 'Correcto: el corazón.');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
 
 // JSDOM exercises the real render, fetch wrapper and state owners with synthetic data.
 test('Eterna preserves current intent, literal answers and complete questions in its chat', async t => {
