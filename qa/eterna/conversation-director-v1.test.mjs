@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 const worker=fs.readFileSync('eterna-worker/src/index.js','utf8');
 
-assert.match(worker,/160\.100\.3-natural-conversation/);
+assert.match(worker,/160\.100\.4-conversation-continuity/);
 assert.match(worker,/CONVERSATION_DIRECTOR_VERSION="conversation-director-v1"/);
 assert.match(worker,/function profileAgeFromContext/);
 assert.match(worker,/function isStudentAgeQuestion/);

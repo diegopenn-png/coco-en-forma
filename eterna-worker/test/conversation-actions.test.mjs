@@ -6,7 +6,7 @@ import {harness} from './sprint-harness.mjs';
 const plain = value => JSON.parse(JSON.stringify(value));
 function api() {
   const h = harness({enabled:false, factory:false});
-  const methods = vm.runInContext('({comprehensionRequest,requestedCheckForTurn,turnRelation,contextualAcademicScope,learningActivityContext,sanitizePedagogicalState,normalizeRequestedCheckOutput,normalizeAnswerFeedback,singleStudentAct,expectedIdeaMatch,deterministicPendingNumericTurn,validCheckBlock})',h.sandbox);
+  const methods = vm.runInContext('({comprehensionRequest,contextualCheckRequest,answerThenCheckRequest,requestedCheckForTurn,turnRelation,contextualAcademicScope,learningActivityContext,sanitizePedagogicalState,normalizeRequestedCheckOutput,normalizeAnswerFeedback,singleStudentAct,expectedIdeaMatch,deterministicPendingNumericTurn,validCheckBlock,remainingCheckBatch,tutorSchemaForTurn,tutorTurnInstruction,buildPedagogicalState})',h.sandbox);
   return {...h, methods};
 }
 const pending = '¿Qué transporta la sangre hasta las células?';
@@ -142,6 +142,85 @@ test('HTTP topic changes preserve no-questions preference and replace the old le
   assert.equal(response.data.student_answer_assessment,'not_applicable');
   assert.doesNotMatch(response.data.pedagogical_state.explained_points.join(' '),/sangre|nutrientes/);
   assert.deepEqual(plain(response.data.pedagogical_state.known_points),[]);
+  await h.drain();
+  assert.deepEqual(h.inferences,[]);
+});
+
+test('compound requests separate an actual answer from the next-question instruction',()=>{
+  const {methods:a}=api();
+  for(const text of ['El corazón, hazme otra pregunta','El corazón. Haceme otra','El corazón y ahora hazme la siguiente pregunta']){
+    const request=a.answerThenCheckRequest(text,state);
+    assert.equal(request?.evaluate_answer_first,true,text);
+    assert.equal(request.answer_text,'El corazón',text);
+    assert.equal(a.turnRelation(text,state,[]),'answer_to_pending');
+    const schema=a.tutorSchemaForTurn({mode:'explain',scope:{conversation_request:request},pedState:state,turnRel:'answer_to_pending'});
+    assert.deepEqual(plain(schema.properties.student_answer_assessment.enum),['correct','partial','incorrect']);
+    assert.equal(schema.properties.check_question.type,'string');
+  }
+  for(const text of ['Hazme otra pregunta','Haceme otra','Vale, hazme otra pregunta','Sí, hazme otra pregunta','Explícame la circulación y hazme otra pregunta','No sé, hazme otra pregunta','No quiero preguntas','Analiza la frase «El corazón, hazme otra pregunta»']){
+    assert.equal(a.answerThenCheckRequest(text,state),null,text);
+  }
+  assert.equal(a.answerThenCheckRequest('Sí, hazme otra pregunta',{...state,expected_answer_type:'yes_no'})?.evaluate_answer_first,true);
+});
+
+test('an empty numbered placeholder cannot count as an answered item',()=>{
+  const {methods:a}=api(),incoming={...state,pending_question:three.map((q,i)=>`${i+1}. ${q}`).join('\n'),expected_key_ideas:['1. oxígeno y nutrientes','2. corazón','3. desechos']};
+  for(const answer of ['1. Oxígeno y nutrientes\n2. ','1. Oxígeno y nutrientes\n2. ?','1. Oxígeno y nutrientes\n2. No sé']){
+    const result=a.remainingCheckBatch({incoming,tutorData:{check_question:null,answered_question_numbers:[1,2,3]},assessment:'correct',studentText:answer});
+    assert.equal(result.check,`2. ${three[1]}\n3. ${three[2]}`,answer);
+    assert.deepEqual(plain(result.ideas),['2. corazón','3. desechos']);
+  }
+  const partial=a.remainingCheckBatch({incoming,tutorData:{answered_question_numbers:[1]},assessment:'partial',studentText:'1. Nutrientes'});
+  assert.equal(partial.check,incoming.pending_question,'an index cannot turn partial semantic feedback into mastery');
+});
+
+test('unlabelled batch progress requires semantic evidence and incomplete batches do not claim every idea as known',()=>{
+  const {methods:a}=api(),incoming={...state,pending_question:three.map((q,i)=>`${i+1}. ${q}`).join('\n'),expected_key_ideas:['1. oxígeno y nutrientes','2. corazón','3. desechos']};
+  const noEvidence=a.remainingCheckBatch({incoming,tutorData:{check_question:null},assessment:'correct',studentText:'Oxígeno y nutrientes'});
+  assert.equal(noEvidence.check,incoming.pending_question);
+  const evidence=a.remainingCheckBatch({incoming,tutorData:{check_question:null,answered_question_numbers:[1]},assessment:'correct',studentText:'Oxígeno y nutrientes'});
+  assert.equal(evidence.check,`2. ${three[1]}\n3. ${three[2]}`);
+  const schema=a.tutorSchemaForTurn({mode:'explain',pedState:incoming,turnRel:'answer_to_pending'});
+  assert.ok(schema.required.includes('answered_question_numbers'));
+  const next=a.buildPedagogicalState({incoming,mode:'explain',subject:incoming.active_subject,concept:incoming.active_concept,tutorOutput:{expected_answer_type:'open',expected_key_ideas:evidence.ideas},assessment:'correct',finalCheck:evidence.check,turnRel:'answer_to_pending'});
+  assert.deepEqual(plain(next.known_points),[],'a correct first answer does not establish knowledge of all three answers');
+});
+
+test('next-question fallback never puts the old question back and preserves feedback',()=>{
+  const {methods:a}=api(),old='Con tus palabras, ¿cuál es la idea principal de la sangre?',incoming={...state,pending_question:old};
+  const request=a.requestedCheckForTurn('El corazón, hazme otra pregunta',null,null,null,incoming);
+  const result=a.normalizeRequestedCheckOutput({reply:'La parte del corazón es correcta.',check_question:old,student_answer_assessment:'partial',expected_answer_type:'open',expected_key_ideas:['corazón']},{request,incoming,concept:'la sangre'});
+  assert.notEqual(result.check_question,old);
+  assert.equal(result.student_answer_assessment,'partial');
+  assert.equal(result.reply,'La parte del corazón es correcta.');
+  const batch=a.normalizeRequestedCheckOutput({reply:'',check_question:null,student_answer_assessment:'not_applicable',expected_answer_type:'open',expected_key_ideas:[]},{request:{kind:'check_request',question_count:8,next_question:true},incoming,concept:'la sangre'});
+  assert.equal((batch.check_question.match(/\?/g)||[]).length,8);
+  assert.ok(!batch.check_question.includes(old));
+});
+
+for(const mode of ['practice','exam'])test(`HTTP help preserves the active ${mode} question when the tutor explains without asking another`,async()=>{
+  const h=api(),question='¿Qué órgano impulsa la sangre?',key=['el corazón'];
+  vm.runInContext(`
+    moderate=async()=>({flagged:false});
+    classifyScope=async()=>({scope:'school',subject:'Ciencias Naturales',concept:'la circulación',needs_clarification:false,self_contained:true});
+    tutor=async()=>({data:{reply:'El corazón impulsa la sangre. Imagínalo como una bomba que mantiene el líquido en movimiento.',subject:'Ciencias Naturales',concept:'la circulación',help_level:2,check_question:null,practice_suggestion:null,student_answer_assessment:'not_applicable',answer_feedback:null,needs_clarification:false,strategy_used:'analogy',mode_state:{},expected_answer_type:'none',expected_key_ideas:[],likely_misconceptions:[],conversation_stage:'explaining',tutor_act:'explain',new_explained_points:[]},usage:{}});
+    verify=async()=>({data:{verdict:'verified',verified:true,requires_clarification:false,blocking:false,issues:[],corrected_reply:null},usage:{}});
+  `,h.sandbox);
+  const response=await h.fetchTurn({text:'No sé, explicámelo',mode,locale:'es',client_state_contract:3,
+    request_id:`request:help:${mode}`,client_turn_id:`request:help:${mode}`,session_id:`session:help:${mode}`,student_action:'continue',
+    pedagogical_state:{...state,active_topic:'la circulación',active_concept:'la circulación',pending_question:question,pending_question_id:'question:help:heart',expected_key_ideas:key},
+    mode_state:{question_number:0,difficulty:2,correct_count:0,partial_count:0,incorrect_count:0},history:[],
+  });
+  assert.equal(response.status,200,JSON.stringify(response.data));
+  assert.equal(response.data.student_answer_assessment,'not_applicable');
+  assert.equal(response.data.check_question,question);
+  assert.equal(response.data.pedagogical_state.pending_question_id,'question:help:heart');
+  assert.equal(response.data.pedagogical_state.expected_answer_type,'short_concept');
+  assert.deepEqual(plain(response.data.pedagogical_state.expected_key_ideas),key);
+  assert.equal(response.data.mode_state.question_number,0,'help must not advance the completed-question counter');
+  assert.equal(response.data.activity_state.question_number,1,'the first question is still active');
+  assert.equal(response.data.mode_state.correct_count,0);
+  assert.equal(response.data.mode_state.incorrect_count,0);
   await h.drain();
   assert.deepEqual(h.inferences,[]);
 });

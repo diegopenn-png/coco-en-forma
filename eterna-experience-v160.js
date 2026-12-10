@@ -8,11 +8,11 @@
   if(root.__ETERNA_EXPERIENCE_V16049__)return;
   root.__ETERNA_EXPERIENCE_V16049__=true;
 
-  var VERSION="160.100.132-natural-conversation";
+  var VERSION="160.100.133-conversation-continuity";
   var LOAD_INTENT=String(root.__COCO_ETERNA_LOAD_INTENT__||"idle");
   var PENDING_JOB_KEY="coco_eterna_pending_job_v16074";
   var BACKGROUND_JOB_TTL_MS=5*60*1000;
-  var experienceActivated=false,resizeRaf=0,pendingJobResumePromise=null,activeBackgroundJobId="";
+  var experienceActivated=false,resizeRaf=0,pendingJobResumePromise=null,activeBackgroundJobId="",chatRequestGeneration=0;
   var consumedResponseIds=new Set();
   var lastPedagogicalState=null;
   var voice=null;
@@ -1225,27 +1225,42 @@
     }catch(e){}
   }
 
-  function waitForForeground(){
+  function chatAbortError(){var error=new Error("ETERNA_CHAT_CANCELLED");error.name="AbortError";return error}
+  function assertChatRequestCurrent(signal,generation){if(signal&&signal.aborted||generation!==chatRequestGeneration)throw chatAbortError()}
+
+  function waitForForeground(signal,generation){
+    assertChatRequestCurrent(signal,generation);
     if(!document.hidden)return Promise.resolve();
-    return new Promise(function(resolve){
-      function done(){
-        if(document.hidden)return;
+    return new Promise(function(resolve,reject){
+      function cleanup(){
         document.removeEventListener("visibilitychange",done);
         root.removeEventListener("pageshow",done);
+        root.removeEventListener("coco:eterna-context-invalidated",cancel);
+        if(signal)signal.removeEventListener("abort",cancel)
+      }
+      function cancel(){cleanup();reject(chatAbortError())}
+      function done(){
+        if(document.hidden)return;
+        cleanup();
+        try{assertChatRequestCurrent(signal,generation)}catch(e){reject(e);return}
         resolve()
       }
       document.addEventListener("visibilitychange",done,{passive:true});
-      root.addEventListener("pageshow",done,{passive:true})
+      root.addEventListener("pageshow",done,{passive:true});
+      root.addEventListener("coco:eterna-context-invalidated",cancel,{once:true});
+      if(signal)signal.addEventListener("abort",cancel,{once:true})
     })
   }
 
   function delay(ms){return new Promise(function(resolve){setTimeout(resolve,ms)})}
 
-  async function pollChatJob(jobId,headers,startedAt){
+  async function pollChatJob(jobId,headers,startedAt,signal,generation){
     var resultUrl=endpoint("/v1/chat-result")+"?id="+encodeURIComponent(jobId),start=Number(startedAt||Date.now());
     while(Date.now()-start<BACKGROUND_JOB_TTL_MS){
-      if(document.hidden)await waitForForeground();
-      var response=await originalFetch(resultUrl,{method:"GET",headers:headers,cache:"no-store"});
+      assertChatRequestCurrent(signal,generation);
+      if(document.hidden)await waitForForeground(signal,generation);
+      var response=await originalFetch(resultUrl,{method:"GET",headers:headers,cache:"no-store",signal:signal});
+      assertChatRequestCurrent(signal,generation);
       if(response.status===202){await delay(550);continue}
       if(response.status===404){pendingJobClear(jobId);throw new Error("ETERNA_BACKGROUND_RESULT_EXPIRED")}
       return response
@@ -1254,25 +1269,28 @@
     throw new Error("ETERNA_BACKGROUND_RESULT_EXPIRED")
   }
 
-  async function backgroundChatFetch(input,init){
+  async function backgroundChatFetch(input,init,generation){
     var jobUrl=endpoint("/v1/chat-job");
     if(!jobUrl||!init||typeof init.body!=="string")return originalFetch(input,init);
-    var headers=new Headers(init.headers||{}),requestBody=null;try{requestBody=JSON.parse(init.body)}catch(e){}
+    var headers=new Headers(init.headers||{}),signal=init.signal,requestBody=null;try{requestBody=JSON.parse(init.body)}catch(e){}
     try{
-      var startResponse=await originalFetch(jobUrl,{method:"POST",headers:headers,body:init.body,cache:"no-store"});
+      assertChatRequestCurrent(signal,generation);
+      var startResponse=await originalFetch(jobUrl,{method:"POST",headers:headers,body:init.body,cache:"no-store",signal:signal});
+      assertChatRequestCurrent(signal,generation);
       if(startResponse.status!==202){
         if([404,405,501,503].indexOf(startResponse.status)>=0)return originalFetch(input,init);
         return startResponse
       }
       var job=await startResponse.json().catch(function(){return{}});
+      assertChatRequestCurrent(signal,generation);
       if(!job.job_id)throw new Error("ETERNA_BACKGROUND_JOB_INVALID");
       pendingJobWrite(job.job_id,pendingJobMetadata(requestBody));
       activeBackgroundJobId=String(job.job_id);
-      return await pollChatJob(job.job_id,headers,Date.now())
+      return await pollChatJob(job.job_id,headers,Date.now(),signal,generation)
     }catch(e){
       /* No repetir /v1/chat tras un error de red ambiguo: el POST del job puede
          haber llegado al Worker aunque Safari/iOS haya perdido la respuesta. */
-      activeBackgroundJobId="";
+      if(generation===chatRequestGeneration)activeBackgroundJobId="";
       throw e
     }
   }
@@ -1293,16 +1311,19 @@
     /* Si el fetch original sigue vivo en esta misma página, él es el único consumidor.
        Tras una recarga real de iOS este estado en memoria desaparece y resume sí actúa. */
     if(activeBackgroundJobId&&String(activeBackgroundJobId)===String(pending.id))return false;
+    var generation=chatRequestGeneration;
     pendingJobResumePromise=(async function(){
       try{
-        var cli=getSupabaseClient(),sr=cli&&cli.auth?await cli.auth.getSession():null,session=sr&&sr.data&&sr.data.session,t=session&&session.access_token||"",uid=session&&session.user&&session.user.id?String(session.user.id):"";if(!t||!uid||uid!==pending.uid){pendingJobClear(pending.id);return false}
+        var cli=getSupabaseClient(),sr=cli&&cli.auth?await cli.auth.getSession():null,session=sr&&sr.data&&sr.data.session,t=session&&session.access_token||"",uid=session&&session.user&&session.user.id?String(session.user.id):"";if(generation!==chatRequestGeneration)return false;if(!t||!uid||uid!==pending.uid){pendingJobClear(pending.id);return false}
         var response=await originalFetch(endpoint("/v1/chat-result")+"?id="+encodeURIComponent(pending.id),{method:"GET",headers:{Authorization:"Bearer "+t},cache:"no-store"});
+        if(generation!==chatRequestGeneration)return false;
         if(response.status===202){
-          if(!document.hidden)setTimeout(function(){pendingJobResumePromise=null;resumePendingChatJob()},700);
+          if(!document.hidden)setTimeout(function(){if(generation===chatRequestGeneration){pendingJobResumePromise=null;resumePendingChatJob()}},700);
           return false
         }
         if(response.status===404){pendingJobClear(pending.id);return false}
         var responseId=responseIdentity(response),data=await response.clone().json().catch(function(){return{}});
+        if(generation!==chatRequestGeneration)return false;
         if(responseWasConsumed(responseId)||replyAlreadyVisible(data&&data.reply)){if(responseId)markResponseConsumed(responseId);pendingJobClear(pending.id);return false}
         if(root.CocoEternaV160&&typeof root.CocoEternaV160.open==="function"){
           try{await root.CocoEternaV160.open()}catch(e){}
@@ -1317,11 +1338,12 @@
     return pendingJobResumePromise
   }
 
-  function handleChatResponse(response){
-    if(!response||response.status===401)return;
+  function handleChatResponse(response,generation){
+    if(generation!==chatRequestGeneration||!response||response.status===401)return;
     reportPreviewTiming(response);
     if(!response.ok){clearThinkingStages();setLive("","");activeBackgroundJobId="";pendingJobClear()}
     response.clone().json().then(function(data){
+      if(generation!==chatRequestGeneration)return;
       if(data&&data.pedagogical_state&&typeof data.pedagogical_state==="object")lastPedagogicalState=data.pedagogical_state;
       rememberSourceDisclosure(data);
       ensureOverlay();
@@ -1333,17 +1355,17 @@
   function installFetchWrapper(){
     if(!originalFetch||root.fetch.__eternaExperience16074Wrapped)return;
     var wrapped=async function(input,init){
-      var url=typeof input==="string"?input:(input&&input.url)||"",isChat=/\/v1\/chat(?:\?|$)/.test(url);
+      var url=typeof input==="string"?input:(input&&input.url)||"",isChat=/\/v1\/chat(?:\?|$)/.test(url),generation=isChat?++chatRequestGeneration:chatRequestGeneration;
       if(isChat){
         var p=patchChatRequest(input,init);input=p.input;init=p.init;
         showThinking()
       }
       try{
-        var response=isChat?await backgroundChatFetch(input,init):await originalFetch(input,init);
-        if(isChat)handleChatResponse(response);
+        var response=isChat?await backgroundChatFetch(input,init,generation):await originalFetch(input,init);
+        if(isChat){assertChatRequestCurrent(init&&init.signal,generation);handleChatResponse(response,generation)}
         return response
       }catch(e){
-        if(isChat){clearThinkingStages();setLive("","")}
+        if(isChat&&generation===chatRequestGeneration){clearThinkingStages();setLive("","")}
         throw e
       }
     };
@@ -1394,7 +1416,7 @@
       resumePendingChatJob()
     },{passive:true});
     root.addEventListener("coco:eterna-response-applied",function(event){clearThinkingStages();var pending=pendingJobRead(),detail=event&&event.detail||{};if(pending&&detail.request_id===pending.request_id&&detail.client_turn_id===pending.client_turn_id&&detail.session_id===pending.session_id&&detail.mode===pending.mode){activeBackgroundJobId="";pendingJobClear(pending.id)}});
-    root.addEventListener("coco:eterna-context-invalidated",function(){clearThinkingStages();pendingJobClear();activeBackgroundJobId="";lastPedagogicalState=null});
+    root.addEventListener("coco:eterna-context-invalidated",function(){chatRequestGeneration+=1;clearThinkingStages();pendingJobClear();activeBackgroundJobId="";lastPedagogicalState=null});
     root.addEventListener("coco:eterna-ui-reset",function(){clearThinkingStages();setLive("","");setVoicePanel(false)});
     root.addEventListener("resize",function(){
       if(resizeRaf)return;
@@ -1430,6 +1452,7 @@
     enhanceFamilyProgress:enhanceLearningProgressMap,
     getPedagogicalState:function(){return lastPedagogicalState},
     resetPedagogicalState:function(){
+      chatRequestGeneration+=1;
       lastPedagogicalState=null;
       voiceSendPending=false;
       voiceStarting=false;

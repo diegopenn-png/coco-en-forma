@@ -189,7 +189,7 @@ test('explicit non-Spanish profile does not receive fixed Spanish lessons',()=>{
 // Exercise the exact deployed client resolver plus its existing simplify hotfix.
 function deployedClientTurn(raw,pedState){
   const client=text('../../eterna-v159.js'),hotfix=text('../../eterna-hotfix-v160902.js');
-  const subjectStart=client.indexOf('  function standaloneSchoolSubject(raw){'),subjectEnd=client.indexOf('  function pendingTopicLabel(',subjectStart),a=client.indexOf('  function explicitCheckRequest(raw){'),b=client.indexOf('  function inferTutorAct(',a);
+  const subjectStart=client.indexOf('  function standaloneSchoolSubject(raw){'),subjectEnd=client.indexOf('  function pendingTopicLabel(',subjectStart),a=client.indexOf('  function explicitCheckRequest('),b=client.indexOf('  function inferTutorAct(',a);
   const x=hotfix.indexOf('  function strengthenSimplify(body){'),y=hotfix.indexOf('  function answerLeaked(',x);
   assert.ok(subjectStart>=0&&subjectEnd>subjectStart&&a>=0&&b>a&&x>=0&&y>x);
   const ps=plain(pedState),state={history:[{role:'assistant',text:'Contenido sintético',meta:{check_question:ps.pending_question}}],pedagogicalState:ps,conversationState:{concept:ps.active_concept,current_topic:ps.active_topic,expected_student_act:ps.pending_question?'answer_check':'none',unresolved_question:ps.pending_question}};

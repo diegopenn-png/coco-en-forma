@@ -12,7 +12,7 @@ const root = resolve(new URL('..', import.meta.url).pathname);
 const read = file => readFileSync(resolve(root, file), 'utf8');
 const questions = '1. ¿Qué lleva la sangre a las células?\n2. ¿Qué órgano impulsa la sangre?\n3. ¿Para qué sirven las plaquetas?';
 
-async function fixture() {
+async function fixture(seed = {}) {
   const errors = [], virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', error => errors.push(error.message));
   const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
@@ -40,9 +40,9 @@ async function fixture() {
         evaluate: async fn => { w.__testElement = element(); return w.eval('(' + fn.toString() + ')(window.__testElement)'); }
       };
     }, close: async () => dom.window.close() };
-  await page.evaluate(() => {
+  await page.evaluate(seed => {
     for (const key of ['localStorage', 'sessionStorage']) {
-      const values = {};
+      const values = key === 'sessionStorage' ? { ...(seed.persisted || {}) } : {};
       Object.defineProperty(window, key, { configurable: true, value: {
         getItem: key => values[key] || null, setItem: (key, value) => values[key] = String(value), removeItem: key => delete values[key],
         dump: () => JSON.parse(JSON.stringify(values))
@@ -56,16 +56,33 @@ async function fixture() {
     window.replies = [];
     window.requests = [];
     window.transports = [];
+    window.transportSignals = [];
+    window.jobs = {};
+    if (seed.jobId) jobs[seed.jobId] = { id: seed.jobId, response: new Response(JSON.stringify(seed.jobData), { headers: { 'Content-Type': 'application/json' } }) };
+    window.jobReleases = {};
     window.spoken = [];
     window.fetch = async (input, init) => {
       const path = String(input);
+      if (/^https:\/\/synthetic\.invalid\/v1\/chat-result\?id=/.test(path)) {
+        transports.push(path);
+        transportSignals.push(Boolean(init.signal));
+        const job = jobs[new URL(path).searchParams.get('id')];
+        if (!job) throw Error('No local job queued');
+        if (job.deferResult) await new Promise(resolve => { jobReleases[job.id] = resolve; });
+        return job.response.clone();
+      }
       if (!/^https:\/\/synthetic\.invalid\/v1\/chat(?:-job)?$/.test(path)) throw Error('Unexpected request: ' + path);
       if (path.endsWith('/chat-job') && window.directTransport) { window.directTransport = false; return new Response('{}', { status: 404 }); }
       const request = JSON.parse(init.body);
       requests.push(request);
       transports.push(path);
+      transportSignals.push(Boolean(init.signal));
       const next = replies.shift();
       if (!next) throw Error('No local fixture queued');
+      if (next.defer) {
+        window.awaitingChatRelease = true;
+        await new Promise(resolve => { window.releaseChat = resolve; });
+      }
       if (next.fail) return new Response(JSON.stringify({ error: 'ETERNA_BACKEND_ERROR' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
       const qid = next.check_question ? 'question:fixture-' + requests.length : null;
       const previous = request.activity_state;
@@ -77,17 +94,22 @@ async function fixture() {
         pending_question: next.check_question || null, pending_question_id: qid, expected_answer_type: qid ? 'open' : 'none',
         expected_key_ideas: qid ? ['oxígeno', 'nutrientes'] : [], last_student_intent: next.intent || (assessment === 'not_applicable' ? 'continue' : 'answer'),
         last_tutor_act: qid ? 'ask_open' : 'explain', student_answer_assessment: assessment, explained_points: [next.concept || 'la sangre'], known_points: [] };
-      return new Response(JSON.stringify({ verification_status: 'verified', subject: 'CIENCIAS_NATURALES', concept: 'la sangre', help_level: 1,
+      const response = new Response(JSON.stringify({ verification_status: 'verified', subject: 'CIENCIAS_NATURALES', concept: 'la sangre', help_level: 1,
         student_answer_assessment: assessment, ...next, request_id: request.request_id, client_turn_id: request.client_turn_id,
         activity_state: activity, pedagogical_state: pedagogical }), { headers: { 'Content-Type': 'application/json' } });
+      if (next.job) {
+        jobs[next.job] = { id: next.job, deferResult: next.deferResult, response: next.resultStatus ? new Response('{}', { status: next.resultStatus }) : response };
+        return new Response(JSON.stringify({ job_id: next.job }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+      }
+      return response;
     };
-  });
+  }, seed);
   await page.addStyleTag({ content: read('eterna-v159.css') });
   await page.addScriptTag({ content: read('eterna-state-contract-v3.js') });
   const instrumented = read('eterna-v159.js').replace('  window.CocoEternaV160=Object.freeze({', `
     loadData=async()=>{};
     speak=async(text)=>{window.spoken.push(text)};
-    window.__qa={state,overlay,send,resolveContextualTurn,assistantMessageText,cleanReplyText,historyForApi,currentActivity,resetVisibleSession};
+    window.__qa={state,overlay,send,resolveContextualTurn,assistantMessageText,cleanReplyText,historyForApi,currentActivity,resetVisibleSession,persistLearningSession};
     window.CocoEternaV160=Object.freeze({`);
   await page.addScriptTag({ content: instrumented });
   await page.addScriptTag({ content: read('eterna-hotfix-v160902.js') });
@@ -239,4 +261,129 @@ test('Eterna preserves current intent, literal answers and complete questions in
     });
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
+});
+
+test('an answer and a request for the next question retain the pending answer identity', async () => {
+  const { page, errors } = await fixture();
+  try {
+    await send(page, 'Explícame la circulación', { reply: 'El corazón impulsa la sangre.', intent: 'new_topic', check_question: '¿Qué órgano impulsa la sangre?' });
+    const qid = await page.evaluate(() => __qa.currentActivity().question_id);
+    await send(page, 'El corazón. Hazme otra pregunta', { reply: 'Correcto: el corazón.', student_answer_assessment: 'correct', check_question: '¿Qué lleva la sangre a las células?' });
+    const request = await page.evaluate(() => requests.at(-1));
+    assert.equal(request.text, 'El corazón. Hazme otra pregunta');
+    assert.equal(request.student_intent, 'answer_check');
+    assert.equal(request.student_action, 'answer');
+    assert.equal(request.answered_question_id, qid);
+    assert.equal(request.history.at(-1).check_question, '¿Qué órgano impulsa la sangre?');
+    const intents = await page.evaluate(() => {
+      const inputs = ['El corazón, haceme otra', 'Oxígeno y nutrientes, y ahora hazme una pregunta más', '5, dame otra pregunta', 'The heart. Ask me another question',
+        'Hazme otra', 'Haceme otra', 'Ahora hazme una pregunta', 'Explícame más y hazme otra pregunta', 'Sí, hazme otra pregunta', 'No sé, haceme otra'];
+      return inputs.map(text => ({ text, ...__qa.resolveContextualTurn(text) }));
+    });
+    for (const turn of intents.slice(0, 4)) assert.equal(turn.intent, 'answer_check', turn.text);
+    for (const turn of intents.slice(4)) assert.notEqual(turn.intent, 'answer_check', turn.text);
+    for (const turn of intents.slice(4, 6)) assert.equal(turn.intent, 'request_check', turn.text);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('a late failed job cannot clear the new pending job or its thinking state', async () => {
+  const { page, errors } = await fixture();
+  try {
+    await page.evaluate(() => {
+      replies.push({ reply: 'Respuesta antigua.', job: 'old-failure', deferResult: true, resultStatus: 503 });
+      window.oldSend = __qa.send({ text: 'Explícame las fracciones' });
+    });
+    await page.evaluate(async () => {
+      for (let attempt = 0; attempt < 30 && !jobReleases['old-failure']; attempt++) await new Promise(resolve => setTimeout(resolve, 0));
+      if (!jobReleases['old-failure']) throw Error('The old poll did not start');
+    });
+    await page.locator('[data-et-newactivity]').click();
+    await page.evaluate(() => {
+      replies.push({ reply: 'Un volcán es una abertura de la Tierra.', concept: 'volcanes', intent: 'new_topic', job: 'new-result', deferResult: true });
+      window.newSend = __qa.send({ text: 'Ahora explícame los volcanes' });
+    });
+    await page.evaluate(async () => {
+      for (let attempt = 0; attempt < 30 && !jobReleases['new-result']; attempt++) await new Promise(resolve => setTimeout(resolve, 0));
+      if (!jobReleases['new-result']) throw Error('The current poll did not start');
+      jobReleases['old-failure']();
+      await oldSend;
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    const waiting = await page.evaluate(() => ({ busy: __qa.state.busy, pending: JSON.parse(sessionStorage.getItem('coco_eterna_pending_job_v16074') || 'null'),
+      thinking: document.querySelector('[data-et-thinking]').hidden, disabled: document.querySelector('[data-et-input]').disabled }));
+    assert.equal(waiting.pending?.id, 'new-result');
+    assert.equal(waiting.busy, true);
+    assert.equal(waiting.thinking, false);
+    assert.equal(waiting.disabled, true);
+    await page.evaluate(async () => { jobReleases['new-result'](); await newSend; });
+    assert.equal(await lastBubble(page), 'Un volcán es una abertura de la Tierra.');
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('coco_eterna_pending_job_v16074')), null);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('a late background job cannot restore an activity after a reset or replace the new context', async () => {
+  const { page, errors } = await fixture();
+  try {
+    await page.evaluate(() => {
+      replies.push({ reply: 'Una fracción representa partes de una unidad.', concept: 'fracciones', check_question: '¿Qué representa el numerador?', intent: 'new_topic', defer: true, job: 'job-old' });
+      window.pendingSend = __qa.send({ text: 'Explícame las fracciones' });
+    });
+    await page.evaluate(async () => {
+      for (let attempt = 0; attempt < 30 && !window.awaitingChatRelease; attempt++) await new Promise(resolve => setTimeout(resolve, 0));
+      if (!window.awaitingChatRelease) throw Error('The old request did not start');
+    });
+    await page.locator('[data-et-newactivity]').click();
+    await send(page, 'Ahora explícame los volcanes', { reply: 'Un volcán es una abertura de la Tierra.', concept: 'volcanes', intent: 'new_topic' });
+    const current = await page.evaluate(() => ({ activity: __qa.currentActivity(), cached: ETERNA_EXPERIENCE_V16049.getPedagogicalState(), history: __qa.state.history }));
+    await page.evaluate(async () => {
+      window.releaseChat();
+      await window.pendingSend;
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    const after = await page.evaluate(() => ({ activity: __qa.currentActivity(), cached: ETERNA_EXPERIENCE_V16049.getPedagogicalState(), history: __qa.state.history,
+      pending: sessionStorage.getItem('coco_eterna_pending_job_v16074'), transports, signals: transportSignals }));
+    assert.deepEqual(after.cached, current.cached, 'the obsolete response must not replace the current pedagogical cache');
+    assert.deepEqual(after.activity, current.activity);
+    assert.deepEqual(after.history, current.history);
+    assert.equal(after.pending, null, 'the old job must not be persisted after the reset');
+    assert.ok(after.transports.every(path => !path.includes('/chat-result')), 'the cancelled job must not start polling');
+    assert.ok(after.signals.every(Boolean), 'background requests must preserve the caller abort signal');
+    assert.equal(await lastBubble(page), 'Un volcán es una abertura de la Tierra.');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('a valid pending job resumes once after reload for the same user, mode and session', async () => {
+  const first = await fixture();
+  let seed;
+  try {
+    await first.page.evaluate(() => {
+      replies.push({ reply: 'Las raíces absorben agua del suelo.', concept: 'las raíces', intent: 'new_topic', job: 'reload-valid', deferResult: true });
+      window.pendingSend = __qa.send({ text: '¿Para qué sirven las raíces?' });
+    });
+    seed = await first.page.evaluate(async () => {
+      for (let attempt = 0; attempt < 30 && !jobReleases['reload-valid']; attempt++) await new Promise(resolve => setTimeout(resolve, 0));
+      if (!jobReleases['reload-valid']) throw Error('The saved job did not start');
+      __qa.persistLearningSession();
+      const saved = { persisted: sessionStorage.dump(), jobId: 'reload-valid', jobData: await jobs['reload-valid'].response.clone().json() };
+      jobReleases['reload-valid']();
+      await pendingSend;
+      return saved;
+    });
+    assert.ok(!JSON.stringify(seed.persisted).includes('raíces'), 'recovery metadata must not store the child conversation');
+    assert.deepEqual(first.errors, []);
+  } finally { await first.page.close(); }
+  const reloaded = await fixture(seed);
+  try {
+    await reloaded.page.evaluate(() => ETERNA_EXPERIENCE_V16049.resumePending());
+    assert.equal(await lastBubble(reloaded.page), 'Las raíces absorben agua del suelo.');
+    assert.equal(await reloaded.page.locator('.eternaV159Msg.assistant').count(), 1);
+    assert.equal(await reloaded.page.evaluate(() => sessionStorage.getItem('coco_eterna_pending_job_v16074')), null);
+    assert.equal(await reloaded.page.evaluate(() => ETERNA_EXPERIENCE_V16049.getPedagogicalState().active_concept), 'las raíces');
+    await reloaded.page.evaluate(() => ETERNA_EXPERIENCE_V16049.resumePending());
+    assert.equal(await reloaded.page.locator('.eternaV159Msg.assistant').count(), 1);
+    assert.deepEqual(reloaded.errors, []);
+  } finally { await reloaded.page.close(); }
 });

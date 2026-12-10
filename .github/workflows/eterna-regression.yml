@@ -94,6 +94,7 @@ jobs:
       - name: Check natural conversation and answer feedback
         run: |
           node --test qa/eterna-conversation-acceptance-20261210.test.mjs
+          node --test qa/eterna-conversation-continuity-20261210.test.mjs
           COCO_JSDOM_PATH="$RUNNER_TEMP/coco-startup-qa/node_modules/jsdom" node --test qa/eterna-conversation-client-20261210.test.mjs
       - name: Check localized discovery pages and crawlable language links
         run: |
