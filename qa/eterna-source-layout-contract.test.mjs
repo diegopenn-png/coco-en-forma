@@ -22,7 +22,7 @@ test("Eterna has one canonical Worker entrypoint", () => {
   assert.match(wrangler, /"VERIFIER_MODEL"\s*:\s*"@cf\/meta\/llama-3\.1-8b-instruct-fast"/);
   assert.match(wrangler, /"TUTOR_REASONING_EFFORT"\s*:\s*"high"/);
   assert.match(wrangler, /"VERIFIER_REASONING_EFFORT"\s*:\s*"high"/);
-  assert.match(worker, /160\.100\.2-eneagrama-analysis/);
+  assert.match(worker, /160\.100\.3-natural-conversation/);
   assert.match(worker, /deterministic_subject_intake_v1:true/);
   assert.match(worker, /current_turn_subject_priority_v1:true/);
   assert.match(worker, /current_image_priority_v1:true/);
@@ -90,9 +90,9 @@ test("Eterna has one canonical Worker entrypoint", () => {
   assert.match(preview, /payload\.features\?\.parental_authorization_gate === true/);
   assert.doesNotMatch(preview, /health\/dependencies/);
   assert.doesNotMatch(preview, /payload\.photo_intake/);
-  assert.match(preview, /grep -F '160\.100\.2-eneagrama-analysis' eterna-worker\/src\/index\.js/);
-  assert.match(preview, /payload\.version === "160\.100\.2-eneagrama-analysis"/);
-  assert.match(preview, /API 160\.100\.2-eneagrama-analysis/);
+  assert.match(preview, /grep -F '160\.100\.3-natural-conversation' eterna-worker\/src\/index\.js/);
+  assert.match(preview, /payload\.version === "160\.100\.3-natural-conversation"/);
+  assert.match(preview, /API 160\.100\.3-natural-conversation/);
   assert.doesNotMatch(wrangler, /gpt-5\.4-(?:mini|nano)/);
   assert.equal(existsSync("eterna-worker/src/src/index.js"), false);
 });
@@ -291,7 +291,8 @@ test("Eterna coherence and voice contracts stay wired into the PWA", () => {
   assert.doesNotMatch(core, /speechSynthesis\.speak/);
   assert.match(experience, /ETERNA Spoken Dialogue v160\.94\.9/);
   assert.match(core, /await send\(\)/);
-  assert.match(core, /speak\(reply,1,null,voiceDialog\)/);
+  assert.match(core, /state\.lastReply=assistantMessageText\(reply,meta\)/);
+  assert.match(core, /speak\(state\.lastReply,1,null,voiceDialog\)/);
   assert.match(core, /__ETERNA_VOICE_AUDIO__/);
   assert.match(core, /__ETERNA_SUPPRESS_SYNTHETIC_LISTEN_UNTIL__/);
   assert.match(core, /function goDirectlyToCreateAccount\(\)/);
