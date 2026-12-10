@@ -71,11 +71,13 @@ test('closing Coco Med while questions load does not reopen the overlay',async()
 });
 
 test('offline installation limits concurrency and still caches every core URL',async()=>{
-  let active=0,peak=0;const requested=[],stored=[];
-  const ctx={URL,Request,Response,AbortController,setTimeout,clearTimeout,caches:{open:async()=>({put:async(u)=>stored.push(u)})},fetch:async req=>{requested.push(req.url);active++;peak=Math.max(peak,active);await new Promise(r=>setTimeout(r,1));active--;return new Response('ok')},self:{registration:{scope:'https://coco.test/'},navigator:{userAgent:'test'},addEventListener(){}}};
+  let active=0,peak=0;const requested=[],stored=[],cache=new Map();
+  const match=async u=>cache.get(u)?.clone();
+  const ctx={URL,Request,Response,AbortController,setTimeout,clearTimeout,caches:{match,open:async()=>({match,put:async(u,response)=>{stored.push(u);cache.set(u,response.clone())}})},fetch:async req=>{requested.push(req.url);active++;peak=Math.max(peak,active);await new Promise(r=>setTimeout(r,1));active--;return new Response('ok')},self:{registration:{scope:'https://coco.test/'},navigator:{userAgent:'test'},addEventListener(){}}};
   vm.createContext(ctx);vm.runInContext(fs.readFileSync(root+'/sw.js','utf8'),ctx);
   await vm.runInContext('cacheCore()',ctx);
   assert.equal(peak,4);assert.ok(requested.length>100);assert.equal(stored.length,requested.length);
+  for(const request of requested){const canonical=new URL(request);canonical.searchParams.delete('__coco_release');assert.ok(cache.has(canonical.href),'uncached core URL: '+canonical.href)}
   assert.ok(requested[0].includes('/index.html?'));
   assert.ok(!requested.some(x=>x.includes(bankPath)));
 });

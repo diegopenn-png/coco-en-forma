@@ -41,7 +41,7 @@ test("first visits load every production presentation layer without depending on
 
 test("PWA clients check for the current release and support an explicit update", () => {
   assert.match(index, /manifest\.webmanifest\?v=160127/);
-  assert.match(index, /sw\.js\?v=160118-r1/);
+  assert.match(index, /sw\.js\?v=20261209-cache-v1/);
   assert.match(index, /updateViaCache:"none"/);
   assert.match(index, /registration\.update\(\)/);
   assert.match(index, /serviceWorker\.addEventListener\("controllerchange"/);
@@ -75,7 +75,7 @@ test("desktop composer gives the text field the flexible column without changing
   assert.doesNotMatch(desktopCompact.slice(0, start), /eternaV159InputRow/);
 });
 
-test("current and legacy PWA entry points share one owner and one canonical worker URL", () => {
+test("current and legacy PWA entry points share one owner and the canonical worker path", () => {
   const owner = "__COCO_PWA_REGISTRATION_OWNER__";
   for (const source of [index, runtime, legacyRuntime, pwaManager]) assert.match(source, new RegExp(owner), owner);
   assert.match(index, /__COCO_PWA_REGISTRATION_OWNER__ = "index-v160100"/);
@@ -85,7 +85,7 @@ test("current and legacy PWA entry points share one owner and one canonical work
   assert.match(index, /coco-v142-runtime\.js\?v=160128/);
   assert.match(runtime, /sw\.js\?v=160118-r1/);
   assert.match(legacyRuntime, /sw\.js\?v=160118-r1/);
-  assert.match(pwaManager, /SW_TAG="160118-r1"/);
+  assert.match(pwaManager, /SW_TAG="20261209-cache-v1"/);
   assert.doesNotMatch(runtime, /new URL\("sw\.js",document\.baseURI\)/);
   assert.doesNotMatch(legacyRuntime, /new URL\("sw\.js",document\.baseURI\)/);
   assert.ok(index.indexOf('__COCO_PWA_REGISTRATION_OWNER__ = "index-v160100"') < index.indexOf('coco-v142-runtime.js?v=160128'));
@@ -127,7 +127,7 @@ test("loading the production index and runtime schedules exactly one worker regi
   loadListeners[0]();
   await Promise.resolve();
   assert.equal(registrations.length, 1);
-  assert.equal(registrations[0].url, "https://www.cocoenforma.com/sw.js?v=160118-r1");
+  assert.equal(registrations[0].url, "https://www.cocoenforma.com/sw.js?v=20261209-cache-v1");
   assert.equal(registrations[0].options.updateViaCache, "none");
 });
 
@@ -204,16 +204,21 @@ for (const [name, source] of [["index", index], ["current runtime", runtime], ["
   });
 }
 
-test("worker installation prepares offline assets without taking over open screens", async () => {
+test("worker installation prepares offline assets and activates resources without navigating open screens", async () => {
   const events = new Map();
   let skipped = 0, requested = 0, installation;
   const context = {
     URL, Request, AbortController, setTimeout, clearTimeout,
     fetch: async () => { requested++; return { ok: false }; },
-    caches: { open: async () => ({}) },
+    caches: { open: async () => ({match: async () => null}), match: async () => null },
     self: {
       registration: { scope: "https://cocoenforma.com/" },
       addEventListener(type, listener) { events.set(type, listener); },
+      clients: {
+        claim() { throw new Error("Installation must not claim clients before activation"); },
+        matchAll() { throw new Error("Installation must not enumerate or navigate open pages"); },
+        openWindow() { throw new Error("Installation must not open another page"); },
+      },
       skipWaiting() { skipped++; },
     },
   };
@@ -221,11 +226,11 @@ test("worker installation prepares offline assets without taking over open scree
   events.get("install")({ waitUntil(promise) { installation = promise; } });
   await installation;
   assert.ok(requested > 100, "offline resources are still requested");
-  assert.equal(skipped, 0, "installation cannot force activation");
+  assert.equal(skipped, 1, "cached resources activate without navigating the current screen");
   events.get("message")({ data: { type: "OTHER" } });
-  assert.equal(skipped, 0);
+  assert.equal(skipped, 1);
   events.get("message")({ data: { type: "SKIP_WAITING" } });
-  assert.equal(skipped, 1, "the explicit update remains supported");
+  assert.equal(skipped, 2, "the explicit update remains supported");
 });
 
 test("Reto Coco is cleanup-only and cannot reinsert the promotional card", () => {
@@ -274,12 +279,16 @@ test("a waiting worker delivers the corrected tutor to an installed PWA using it
       : new Response(null, {status: 404}),
     caches: {
       keys: async () => [...cacheData.keys()],
+      match: async key => {
+        for (const entries of cacheData.values()) if (entries.has(key)) return new Response(entries.get(key));
+        return undefined;
+      },
       open: async name => ({
         match: async key => store(name).get(key),
         put: async (key, response) => store(name).set(key, await response.text()),
       }),
     },
-    self: {registration: {scope: origin}, addEventListener(type, fn) { events.set(type, fn); }},
+    self: {registration: {scope: origin}, addEventListener(type, fn) { events.set(type, fn); }, skipWaiting() {}},
   };
   vm.runInNewContext(serviceWorker, context);
   let done;

@@ -21,7 +21,7 @@ function languageHarness() {
         : {reply:translation,clarify:false};
       return {choices:[{message:{content:JSON.stringify(data)}}]};
     }
-    if(properties?.scope)return {response:{scope:'school',subject:'Inglés',concept:'traducción',domain:'languages',intent:'educational_explanation',request_type:'explanation',sensitive_topic:false,unsafe_action:false,needs_clarification:false,self_contained:true,reason:'consulta de idioma',ambiguity:false,ambiguity_term:null,ambiguity_options:[],resolved_meaning:null}};
+    if(properties?.scope)return {response:{conversation_intent:'other',requested_question_count:0,scope:'school',subject:'Inglés',concept:'traducción',domain:'languages',intent:'educational_explanation',request_type:'explanation',sensitive_topic:false,unsafe_action:false,needs_clarification:false,self_contained:true,reason:'consulta de idioma',ambiguity:false,ambiguity_term:null,ambiguity_options:[],resolved_meaning:null}};
     throw Error('Unexpected model call '+model);
   };
   return {h,requests};

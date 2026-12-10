@@ -1,5 +1,5 @@
 /* Coco en Forma · Service Worker · fresh content and offline fallback · 2026-12-10 */
-const CACHE_VERSION="coco-en-forma-v160.100.131-account-confirmation-20261210";
+const CACHE_VERSION="coco-en-forma-v160.100.132-natural-conversation-20261210";
 const CACHE_PREFIX="coco-en-forma-";
 const SCOPE_URL=new URL("./",self.registration.scope);
 const INDEX_URL=new URL("index.html",SCOPE_URL).href;
@@ -25,7 +25,7 @@ function fetchTimed(request,ms=8000){const controller=new AbortController();retu
 async function refreshInstalledEterna(url,response){
   if(!/javascript/i.test(response.headers.get("Content-Type")||""))return;
   const source=await response.clone().text();
-  if(!source.includes('var VERSION="160.99.26-explain-entry"'))return;
+  if(!source.includes('var VERSION="160.100.132-natural-conversation"'))return;
   const keys=await caches.keys();
   for(const key of keys.filter(k=>k.startsWith(CACHE_PREFIX)&&k!==CACHE_VERSION)){
     const previous=await caches.open(key);

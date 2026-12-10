@@ -91,6 +91,8 @@
   }
   function strengthenSimplify(body){
     if(String(body.student_intent||'')!=='simplify'&&String(body.tutor_directive||'')!=='SIMPLIFY')return;
+    // V3 carries the instruction separately; never rewrite the student's words.
+    if(Number(body.client_state_contract)>=3)return;
     var prefix='SIMPLIFICACIÓN OBLIGATORIA: explica la misma idea con palabras cotidianas, frases cortas y un solo ejemplo concreto. Evita términos técnicos o abstractos como base de la explicación; si uno es imprescindible, explícalo después con palabras sencillas. Máximo tres ideas y no repitas la formulación anterior. ';
     if(String(body.text||'').indexOf('SIMPLIFICACIÓN OBLIGATORIA:')!==0)body.text=prefix+String(body.text||'')
   }
