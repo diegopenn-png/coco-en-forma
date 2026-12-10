@@ -36,6 +36,8 @@
   }
   const properNames = new Set(['Coco en Forma','Eterna','Stripe','GitHub','Supabase','OpenAI','Cloudflare','iPhone','iPad','Android','3. Coco en Forma','4. Eterna','© 2026 Coco en Forma · Diego Hernán Pennise ·']);
   function message(source, args) {
+    const accountIndex=accountMessages.es.indexOf(source);
+    if(accountIndex!==-1)return accountMessages[current][accountIndex];
     const menuIndex=playerTitles.es.indexOf(source);
     if(menuIndex!==-1)return playerTitles[current][menuIndex];
     if (properNames.has(source)) return source;
@@ -45,6 +47,114 @@
       : Object.hasOwn(activePack.strings,source) ? activePack.strings[source] : source;
     return args ? template.replace(/\{(\w+)\}/g, (match, key) => Object.hasOwn(args, key) ? String(args[key]) : match) : template;
   }
+  // Account confirmation guidance uses the active locale without relying on downloaded message text.
+  const accountMessages = {
+    "es": [
+      "Cuenta creada. Antes de entrar, confirma tu correo con el enlace del mensaje de Coco en Forma. Revisa también la carpeta de spam.",
+      "Cuenta creada. Antes de entrar, el padre, madre o tutor debe confirmar su correo con el enlace del mensaje de Coco en Forma. Revisa también la carpeta de spam.",
+      "Tu correo todavía no está confirmado. Abre el mensaje de Coco en Forma y pulsa «Confirmar mi cuenta». Revisa también la carpeta de spam.",
+      "Espera antes de solicitar otro correo",
+      "Por ahora no se puede enviar otro correo. Espera antes de volver a intentarlo. Si sigue ocurriendo, contacta con info@cocoenforma.com."
+    ],
+    "en": [
+      "Account created. Before signing in, confirm your email using the link in the message from Coco en Forma. Check your spam folder too.",
+      "Account created. Before signing in, a parent or guardian needs to confirm their email using the link in the message from Coco en Forma. Check the spam folder too.",
+      "Your email has not been confirmed yet. Open the message from Coco en Forma and select “Confirm my account”. Check your spam folder too.",
+      "Wait before requesting another email",
+      "Another email cannot be sent right now. Wait before trying again. If this keeps happening, contact info@cocoenforma.com."
+    ],
+    "de": [
+      "Konto erstellt. Bestätige vor der Anmeldung deine E-Mail-Adresse über den Link in der Nachricht von Coco en Forma. Schau auch im Spamordner nach.",
+      "Konto erstellt. Vor der Anmeldung muss ein Elternteil oder eine erziehungsberechtigte Person die eigene E-Mail-Adresse über den Link in der Nachricht von Coco en Forma bestätigen. Schaut auch im Spamordner nach.",
+      "Deine E-Mail-Adresse ist noch nicht bestätigt. Öffne die Nachricht von Coco en Forma und wähle „Mein Konto bestätigen“. Schau auch im Spamordner nach.",
+      "Warte, bevor du eine weitere E-Mail anforderst",
+      "Im Moment kann keine weitere E-Mail gesendet werden. Warte, bevor du es erneut versuchst. Wenn das Problem weiterhin auftritt, kontaktiere info@cocoenforma.com."
+    ],
+    "nl": [
+      "Account aangemaakt. Bevestig voordat je inlogt je e-mailadres via de link in het bericht van Coco en Forma. Kijk ook in je spammap.",
+      "Account aangemaakt. Voordat je kunt inloggen, moet een ouder of voogd het eigen e-mailadres bevestigen via de link in het bericht van Coco en Forma. Kijk ook in de spammap.",
+      "Je e-mailadres is nog niet bevestigd. Open het bericht van Coco en Forma en kies ‘Mijn account bevestigen’. Kijk ook in je spammap.",
+      "Wacht voordat je nog een e-mail aanvraagt",
+      "Er kan nu geen nieuwe e-mail worden verzonden. Wacht voordat je het opnieuw probeert. Blijft dit gebeuren, neem dan contact op via info@cocoenforma.com."
+    ],
+    "fr": [
+      "Compte créé. Avant de te connecter, confirme ton adresse e-mail avec le lien du message de Coco en Forma. Vérifie aussi le dossier des courriers indésirables.",
+      "Compte créé. Avant la connexion, un parent ou tuteur doit confirmer son adresse e-mail avec le lien du message de Coco en Forma. Vérifiez aussi le dossier des courriers indésirables.",
+      "Ton adresse e-mail n’est pas encore confirmée. Ouvre le message de Coco en Forma et sélectionne « Confirmer mon compte ». Vérifie aussi le dossier des courriers indésirables.",
+      "Patiente avant de demander un autre e-mail",
+      "Aucun autre e-mail ne peut être envoyé pour le moment. Patiente avant de réessayer. Si le problème persiste, contacte info@cocoenforma.com."
+    ],
+    "it": [
+      "Account creato. Prima di accedere, conferma la tua email tramite il link nel messaggio di Coco en Forma. Controlla anche la cartella spam.",
+      "Account creato. Prima di accedere, un genitore o tutore deve confermare la propria email tramite il link nel messaggio di Coco en Forma. Controllate anche la cartella spam.",
+      "La tua email non è ancora confermata. Apri il messaggio di Coco en Forma e seleziona «Conferma il mio account». Controlla anche la cartella spam.",
+      "Attendi prima di richiedere un’altra email",
+      "Al momento non è possibile inviare un’altra email. Attendi prima di riprovare. Se il problema persiste, contatta info@cocoenforma.com."
+    ],
+    "pl": [
+      "Konto zostało utworzone. Przed zalogowaniem potwierdź adres e-mail za pomocą linku w wiadomości od Coco en Forma. Sprawdź też folder spam.",
+      "Konto zostało utworzone. Przed zalogowaniem rodzic lub opiekun musi potwierdzić swój adres e-mail za pomocą linku w wiadomości od Coco en Forma. Sprawdźcie też folder spam.",
+      "Twój adres e-mail nie został jeszcze potwierdzony. Otwórz wiadomość od Coco en Forma i wybierz „Potwierdź moje konto”. Sprawdź też folder spam.",
+      "Poczekaj, zanim poprosisz o kolejną wiadomość",
+      "Nie można teraz wysłać kolejnej wiadomości e-mail. Poczekaj przed ponowną próbą. Jeśli problem się powtarza, napisz na info@cocoenforma.com."
+    ],
+    "uk": [
+      "Обліковий запис створено. Перед входом підтвердь свою електронну адресу за посиланням у листі від Coco en Forma. Перевір також папку зі спамом.",
+      "Обліковий запис створено. Перед входом один із батьків або опікун має підтвердити свою електронну адресу за посиланням у листі від Coco en Forma. Перевірте також папку зі спамом.",
+      "Твою електронну адресу ще не підтверджено. Відкрий лист від Coco en Forma і натисни «Підтвердити обліковий запис». Перевір також папку зі спамом.",
+      "Зачекай, перш ніж запитувати ще один лист",
+      "Зараз неможливо надіслати ще один лист. Зачекай перед повторною спробою. Якщо проблема повторюється, напиши на info@cocoenforma.com."
+    ],
+    "ru": [
+      "Учётная запись создана. Перед входом подтверди свою электронную почту по ссылке в письме от Coco en Forma. Проверь также папку со спамом.",
+      "Учётная запись создана. Перед входом родитель или опекун должен подтвердить свою электронную почту по ссылке в письме от Coco en Forma. Проверьте также папку со спамом.",
+      "Твоя электронная почта ещё не подтверждена. Открой письмо от Coco en Forma и нажми «Подтвердить учётную запись». Проверь также папку со спамом.",
+      "Подожди, прежде чем запрашивать ещё одно письмо",
+      "Сейчас невозможно отправить ещё одно письмо. Подожди перед повторной попыткой. Если проблема повторяется, напиши на info@cocoenforma.com."
+    ],
+    "zh-Hans": [
+      "账号已创建。登录前，请通过 Coco en Forma 邮件中的链接验证你的邮箱。也请检查垃圾邮件文件夹。",
+      "账号已创建。登录前，父母或监护人需要通过 Coco en Forma 邮件中的链接验证自己的邮箱。也请检查垃圾邮件文件夹。",
+      "你的邮箱尚未验证。请打开 Coco en Forma 的邮件，点击“验证我的账号”。也请检查垃圾邮件文件夹。",
+      "请稍候再申请发送邮件",
+      "目前无法再发送邮件。请稍候重试。如果问题仍然存在，请联系 info@cocoenforma.com。"
+    ],
+    "ar": [
+      "تم إنشاء الحساب. قبل تسجيل الدخول، أكّد بريدك الإلكتروني عبر الرابط في رسالة Coco en Forma. تحقق أيضًا من مجلد الرسائل غير المرغوب فيها.",
+      "تم إنشاء الحساب. قبل تسجيل الدخول، يجب على أحد الوالدين أو الوصي تأكيد بريده الإلكتروني عبر الرابط في رسالة Coco en Forma. تحققوا أيضًا من مجلد الرسائل غير المرغوب فيها.",
+      "لم يتم تأكيد بريدك الإلكتروني بعد. افتح رسالة Coco en Forma واضغط على «تأكيد حسابي». تحقق أيضًا من مجلد الرسائل غير المرغوب فيها.",
+      "انتظر قبل طلب رسالة بريد إلكتروني أخرى",
+      "لا يمكن إرسال رسالة بريد إلكتروني أخرى حاليًا. انتظر قبل المحاولة مجددًا. إذا استمرت المشكلة، تواصل عبر info@cocoenforma.com."
+    ],
+    "sv": [
+      "Kontot har skapats. Bekräfta din e-postadress via länken i meddelandet från Coco en Forma innan du loggar in. Kontrollera även skräpposten.",
+      "Kontot har skapats. Innan du loggar in behöver en förälder eller vårdnadshavare bekräfta sin e-postadress via länken i meddelandet från Coco en Forma. Kontrollera även skräpposten.",
+      "Din e-postadress har inte bekräftats än. Öppna meddelandet från Coco en Forma och välj ”Bekräfta mitt konto”. Kontrollera även skräpposten.",
+      "Vänta innan du begär ett nytt mejl",
+      "Det går inte att skicka ett nytt mejl just nu. Vänta innan du försöker igen. Om problemet kvarstår, kontakta info@cocoenforma.com."
+    ],
+    "fi": [
+      "Tili on luotu. Vahvista sähköpostiosoitteesi Coco en Forman viestissä olevasta linkistä ennen kirjautumista. Tarkista myös roskapostikansio.",
+      "Tili on luotu. Ennen kirjautumista vanhemman tai huoltajan on vahvistettava oma sähköpostiosoitteensa Coco en Forman viestissä olevasta linkistä. Tarkistakaa myös roskapostikansio.",
+      "Sähköpostiosoitettasi ei ole vielä vahvistettu. Avaa Coco en Forman viesti ja valitse ”Vahvista tilini”. Tarkista myös roskapostikansio.",
+      "Odota ennen uuden sähköpostin pyytämistä",
+      "Uutta sähköpostia ei voi lähettää juuri nyt. Odota ennen uutta yritystä. Jos ongelma jatkuu, ota yhteyttä osoitteeseen info@cocoenforma.com."
+    ],
+    "nb": [
+      "Kontoen er opprettet. Bekreft e-postadressen din via lenken i meldingen fra Coco en Forma før du logger inn. Sjekk også søppelposten.",
+      "Kontoen er opprettet. Før du logger inn, må en forelder eller foresatt bekrefte sin e-postadresse via lenken i meldingen fra Coco en Forma. Sjekk også søppelposten.",
+      "E-postadressen din er ikke bekreftet ennå. Åpne meldingen fra Coco en Forma og velg «Bekreft kontoen min». Sjekk også søppelposten.",
+      "Vent før du ber om en ny e-post",
+      "Det er ikke mulig å sende en ny e-post akkurat nå. Vent før du prøver igjen. Hvis problemet fortsetter, kontakt info@cocoenforma.com."
+    ],
+    "da": [
+      "Kontoen er oprettet. Bekræft din e-mailadresse via linket i beskeden fra Coco en Forma, før du logger ind. Tjek også spam-mappen.",
+      "Kontoen er oprettet. Før du logger ind, skal en forælder eller værge bekræfte sin e-mailadresse via linket i beskeden fra Coco en Forma. Tjek også spam-mappen.",
+      "Din e-mailadresse er endnu ikke bekræftet. Åbn beskeden fra Coco en Forma, og vælg »Bekræft min konto«. Tjek også spam-mappen.",
+      "Vent, før du beder om en ny e-mail",
+      "Der kan ikke sendes en ny e-mail lige nu. Vent, før du prøver igen. Hvis problemet fortsætter, så kontakt info@cocoenforma.com."
+    ]
+  };
   const playerTitles = {
     es:['Mis retos','Mis tarjetas','Mi clasificación','Impresiones 3D'],
     en:['My challenges','My cards','My ranking','3D prints'],
