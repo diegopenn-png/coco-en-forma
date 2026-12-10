@@ -10,7 +10,7 @@
 (function(){
   "use strict";
 
-  var VERSION="160.100.132-natural-conversation";
+  var VERSION="160.100.133-conversation-continuity";
   var DEFAULT_MODE="explain";
   var DATA_CACHE_MS=15000;
   var RESUME_KEY="coco_eterna_resume_after_auth_v1603";
@@ -91,11 +91,20 @@
   function pendingTopicLabel(cs){cs=cs||state.conversationState||freshConversationState();return cleanText(cs.concept||cs.current_topic||cs.subject||"el tema que estamos viendo")}
   function topicReturnWords(value){var ignored={volvamos:1,retomemos:1,retoma:1,retomar:1,vuelve:1,regresemos:1,regresa:1,sigamos:1,continuemos:1,continua:1,continuar:1,tema:1,anterior:1,antes:1,donde:1,dejamos:1,estabamos:1,viendo:1,con:1,los:1,las:1,una:1,uno:1,unos:1,unas:1,del:1,por:1,para:1,que:1};return conversationNorm(value).split(" ").filter(function(word){return word.length>=5&&!ignored[word]})}
   function namedReturnToSuspended(raw){var target=state.pedagogicalState&&state.pedagogicalState.suspended_topic,n=conversationNorm(raw);if(!target||!/\b(?:volvamos|retomemos|retoma|retomar|vuelve|regresemos|regresa|sigamos|continuemos|continua|continuar)\b/.test(n))return false;var asked=topicReturnWords(n),known=topicReturnWords([target.topic,target.subject,target.concept].filter(Boolean).join(" "));return asked.some(function(a){return known.some(function(k){return a===k||a.length>=5&&k.length>=5&&a.slice(0,5)===k.slice(0,5)})})}
-  function explicitCheckRequest(raw){
+  function explicitCheckRequest(raw,pendingCheck){
     var n=conversationNorm(raw);
     // Quoted language exercises and an explicit refusal are not quiz commands.
     if(/^(?:(?:por favor|please)\s+)?(?:que significa|como se dice|traduce|analiza|what does|translate|analyze)\b/.test(n)||/^(?:explica(?:me)?|explain)\s+(?:la (?:frase|expresion|oracion)|the (?:phrase|sentence|expression))\b/.test(n)||/\b(?:no me (?:hagas|pongas|preguntes)|no quiero (?:preguntas|una prueba)|sin preguntas|don['’]?t (?:ask|test|quiz))\b/.test(n))return false;
-    return /\b(?:hazme|haceme|haznos|ponme|ponnos|preparame|dame)\b.{0,70}\b(?:preguntas?|prueba|test|quiz|examen|ejercicios?)\b/.test(n)||/\b(?:preguntame|preguntanos|examiname|evaluame|ponme a prueba)\b/.test(n)||/\bhazme\s+\d+\s*pre\b/.test(n)||/^(?:(?:y|ahora|otra|una)\s+)*(?:pregunta|prueba)(?:\s+por favor)?$/.test(n)||/\b(?:quiz me|test me|ask me.{0,50}questions?)\b/.test(n)
+    return Boolean(pendingCheck&&/^(?:(?:y|ahora|por favor)\s+)*(?:hazme|haceme|ponme|dame)\s+(?:otra|otro|una mas|uno mas|la siguiente|el siguiente)(?:\s+por favor)?$/.test(n))||/\b(?:hazme|haceme|haznos|ponme|ponnos|preparame|dame)\b.{0,70}\b(?:preguntas?|prueba|test|quiz|examen|ejercicios?)\b/.test(n)||/\b(?:preguntame|preguntanos|examiname|evaluame|ponme a prueba)\b/.test(n)||/\bhazme\s+\d+\s*pre\b/.test(n)||/^(?:(?:y|ahora|otra|una)\s+)*(?:pregunta|prueba)(?:\s+por favor)?$/.test(n)||/\b(?:quiz me|test me|ask me.{0,50}questions?)\b/.test(n)
+  }
+  function answerBeforeCheckRequest(raw,expectedType){
+    var n=conversationNorm(raw),request=/\b(?:hazme|haceme|haznos|ponme|ponnos|preparame|dame|preguntame|preguntanos|examiname|evaluame|quiz me|test me|ask me|otra pregunta|otra prueba)\b/.exec(n);
+    if(!request||!request.index||!explicitCheckRequest(n.slice(request.index),true))return false;
+    var answer=n.slice(0,request.index).replace(/(?:\b(?:y|and|ahora|now|despues|then|por favor|please)\s*)+$/,"").trim();
+    if(!answer||/^(?:no se|no lo se|ni idea|no entendi|no entiendo|no lo entendi|no lo entiendo|i don['’]?t know|i do not know|i don['’]?t understand)\b/.test(answer))return false;
+    if(/^(?:si|no|yes)$/.test(answer))return expectedType==="yes_no";
+    if(/^(?:(?:vale|ok|okay|bien|de acuerdo|perfecto|claro|sure|thanks|gracias|por favor|please)(?:\s+|$))+$/.test(answer)||/^(?:explica(?:me|nos|lo)?|cuentame|dime|dame|quiero|quisiera|puedes|necesito|prefiero|vamos|resume|resumeme|analiza|traduce|que significa|como se dice|mas facil|mas sencillo|tell me|explain|translate|analyze|what does|i want|can you|please)\b/.test(answer))return false;
+    return true
   }
   function resolveContextualTurn(raw){
     var cs=state.conversationState||freshConversationState(),n=conversationNorm(raw),last=lastAssistantTurn(),check=last&&last.meta&&last.meta.check_question?cleanText(last.meta.check_question):cleanText(cs.unresolved_question),isCheck=cs.expected_student_act==="answer_check"||Boolean(check&&last&&last.meta&&last.meta.check_question),relationalActive=Boolean(state.pedagogicalState&&state.pedagogicalState.relational_thread),standaloneSubject=standaloneSchoolSubject(raw);
@@ -108,7 +117,9 @@
     var contextualRequest=last&&/^(?:(?:y|pero|ahora) )?(?:traduc(?:e|elo|ela|eme)|en (?:ingles|frances|aleman|italiano)|como se pronuncia|por que .+|como funciona (?:eso|esto)|(?:dame|ponme) (?:un|otro) ejemplo|otro ejemplo)\b/.test(n);
     if(returnTopic){
       result.intent="return_topic";result.directive="RETURN_TOPIC"
-    }else if(explicitCheckRequest(raw)){
+    }else if(isCheck&&answerBeforeCheckRequest(raw,state.pedagogicalState&&state.pedagogicalState.expected_answer_type)){
+      result.intent="answer_check"
+    }else if(explicitCheckRequest(raw,isCheck)){
       result.intent="request_check";result.directive="ASK_CHECK"
     }else if(contextualRequest){
       result.intent="contextual_reference";result.directive="RESOLVE_CONTEXT"

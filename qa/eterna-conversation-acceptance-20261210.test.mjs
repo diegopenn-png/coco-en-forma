@@ -222,7 +222,10 @@ test('the real tutor request schema requires grading and complete feedback for a
     complete_answer:'La sangre lleva oxígeno y nutrientes a las células y recoge los desechos.',
     explanation:'Llevar sustancias útiles y retirar desechos son funciones distintas.'};
   const h=fixtureChat({'Explícame la sangre':check({reply:response().reply}),
-    [text]:response({student_answer_assessment:'partial',answer_feedback:feedback,
+    [text]:response({assessment_reference:{items:[{question_number:1,
+      requested_information:'Qué sustancias lleva la sangre a las células del cuerpo.',
+      required_constraints:['a las células del cuerpo'],minimum_sufficient_answer:'Oxígeno y nutrientes.'}]},
+      student_answer_assessment:'partial',answer_feedback:feedback,
       reply:'Tu respuesta es parcialmente correcta.',conversation_stage:'correcting_misconception',new_explained_points:[]})},
     {settings:{translationBudget:true}});
   const requests=[];let currentText=null;

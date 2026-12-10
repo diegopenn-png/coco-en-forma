@@ -14,7 +14,7 @@ const identity = read("coco-v155-identity.js");
 const serviceWorker = read("sw.js");
 
 test("Eterna keeps all six pedagogical modes with text and voice input", () => {
-  assert.match(client, /160\.100\.132-natural-conversation/);
+  assert.match(client, /160\.100\.133-conversation-continuity/);
   for (const mode of ["homework", "ask", "review", "explain", "exam", "practice"]) {
     assert.match(client, new RegExp(`${mode}:\\{`));
   }
