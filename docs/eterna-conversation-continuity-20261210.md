@@ -13,6 +13,8 @@ Después de publicar la conversación natural de PR169 se reprodujeron tres fami
 - Conservar los subtemas de una petición explícita de preguntas, también al empezar sin historial. El contrato exige una pregunta real cuando hay material para formularla; solo pide aclaración si falta tanto tema como contexto.
 - Evaluar únicamente lo que pide la pregunta contestada: una identificación no exige una justificación no solicitada, y las preguntas todavía no respondidas no hacen incompleta la respuesta actual. Tutor y verificador reciben el mismo contexto reducido; las claves de un bloque solo se asignan si están numeradas explícitamente.
 - Pedir al verificador su propia evaluación y feedback. Si discrepa del tutor, corregir la etiqueta, el texto y el feedback juntos y volver a verificarlos antes de avanzar el bloque.
+- Construir primero una referencia interna de la información solicitada y de la respuesta mínima suficiente, antes de emitir la calificación. Esa referencia no se devuelve al cliente ni se conserva en registros pedagógicos.
+- Conservar los enunciados cuando el modelo separa las preguntas con saltos HTML. Ante un conflicto de verificación, mantener la pregunta y el progreso previos, sin incorporar explicaciones no verificadas.
 - Propagar la cancelación al POST y al polling y comprobar la generación de la petición antes de aplicar datos o cambiar la interfaz. Preservar la reanudación válida tras recarga para el mismo usuario, modo y sesión.
 
 Los modelos, proveedores, presupuestos, autenticación, consentimiento, moderación, reglas por modo y almacenamiento de datos conservan su configuración. No hay migración de base de datos. El token técnico de comprobación de despliegue se renueva por el workflow existente.

@@ -6,7 +6,7 @@ import {harness} from './sprint-harness.mjs';
 const plain = value => JSON.parse(JSON.stringify(value));
 function api() {
   const h = harness({enabled:false, factory:false});
-  const methods = vm.runInContext('({comprehensionRequest,contextualCheckRequest,answerThenCheckRequest,requestedCheckForTurn,turnRelation,contextualAcademicScope,learningActivityContext,sanitizePedagogicalState,normalizeRequestedCheckOutput,normalizeAnswerFeedback,singleStudentAct,expectedIdeaMatch,deterministicPendingNumericTurn,validCheckBlock,remainingCheckBatch,structuredValueMatchesSchema,assessmentContextForTurn,assessmentPedagogicalState,coherentAnswerVerification,verifySchemaForTurn,tutorSchemaForTurn,tutorTurnInstruction,buildPedagogicalState})',h.sandbox);
+  const methods = vm.runInContext('({comprehensionRequest,contextualCheckRequest,answerThenCheckRequest,requestedCheckForTurn,turnRelation,contextualAcademicScope,learningActivityContext,sanitizePedagogicalState,normalizeRequestedCheckOutput,normalizeAnswerFeedback,singleStudentAct,expectedIdeaMatch,deterministicPendingNumericTurn,validCheckBlock,remainingCheckBatch,splitCheckQuestions,indexedCheckQuestions,structuredValueMatchesSchema,assessmentContextForTurn,assessmentPedagogicalState,coherentAnswerVerification,verifySchemaForTurn,tutorSchemaForTurn,tutorTurnInstruction,buildPedagogicalState})',h.sandbox);
   return {...h, methods};
 }
 const pending = '¿Qué transporta la sangre hasta las células?';
@@ -268,14 +268,16 @@ test('HTTP independent correction replaces a false partial grade before advancin
   const h=api(),block=three.map((q,i)=>`${i+1}. ${q}`).join('\n');
   h.sandbox.rubricBlock=block;
   h.sandbox.verifyRubricCalls=[];
+  h.sandbox.persistedRubricInputs=[];
   vm.runInContext(`
     moderate=async()=>({flagged:false});
     classifyScope=async()=>({scope:'school',subject:'Ciencias Naturales',concept:'la sangre',needs_clarification:false,self_contained:true});
-    tutor=async()=>({data:{reply:'Tu respuesta es parcialmente correcta.',subject:'Ciencias Naturales',concept:'la sangre',help_level:1,check_question:rubricBlock,practice_suggestion:null,student_answer_assessment:'partial',answer_feedback:{correct_part:'La sangre lleva oxígeno y nutrientes a las células.',correction:'Falta mencionar que recoge desechos metabólicos.',complete_answer:'Lleva oxígeno y nutrientes y recoge desechos.',explanation:'La sangre también recoge desechos.'},needs_clarification:false,strategy_used:'direct_explanation',mode_state:{},expected_answer_type:'open',expected_key_ideas:['oxígeno y nutrientes','corazón','desechos'],likely_misconceptions:[],conversation_stage:'awaiting_student_answer',tutor_act:'ask_open',new_explained_points:[],answered_question_numbers:[1]},usage:{}});
+    const originalSaveRubricMemory=saveMem; saveMem=async(...args)=>{persistedRubricInputs.push(JSON.stringify(args[2]));return originalSaveRubricMemory(...args);};
+    tutor=async()=>({data:{assessment_reference:{items:[{question_number:1,requested_information:'PRIVATE_TUTOR_REFERENCE',required_constraints:[],minimum_sufficient_answer:'Oxígeno y nutrientes'}]},reply:'Tu respuesta es parcialmente correcta.',subject:'Ciencias Naturales',concept:'la sangre',help_level:1,check_question:rubricBlock,practice_suggestion:null,student_answer_assessment:'partial',answer_feedback:{correct_part:'La sangre lleva oxígeno y nutrientes a las células.',correction:'Falta mencionar que recoge desechos metabólicos.',complete_answer:'Lleva oxígeno y nutrientes y recoge desechos.',explanation:'La sangre también recoge desechos.'},needs_clarification:false,strategy_used:'direct_explanation',mode_state:{},expected_answer_type:'open',expected_key_ideas:['oxígeno y nutrientes','corazón','desechos'],likely_misconceptions:[],conversation_stage:'awaiting_student_answer',tutor_act:'ask_open',new_explained_points:[],answered_question_numbers:[1]},usage:{}});
     structured=async(env,args)=>{
       verifyRubricCalls.push(args);
       if(args.name!=='eterna_verify_v32')throw new Error('Unexpected inference '+args.name);
-      return{data:{verdict:'verified',verified:true,requires_clarification:false,blocking:false,issues:[],corrected_reply:null,student_answer_assessment:'correct',answer_feedback:{correct_part:'Correcto.',correction:null,complete_answer:'La sangre lleva oxígeno y nutrientes a las células.',explanation:'Eso responde a las sustancias que llegan a las células.'}},usage:{}};
+      return{data:{assessment_reference:{items:[{question_number:1,requested_information:'PRIVATE_VERIFIER_REFERENCE',required_constraints:[],minimum_sufficient_answer:'Oxígeno y nutrientes'}]},verdict:'verified',verified:true,requires_clarification:false,blocking:false,issues:[],corrected_reply:null,student_answer_assessment:'correct',answer_feedback:{correct_part:'Correcto.',correction:null,complete_answer:'La sangre lleva oxígeno y nutrientes a las células.',explanation:'Eso responde a las sustancias que llegan a las células.'}},usage:{}};
     };
   `,h.sandbox);
   const response=await h.fetchTurn({text:'1. Oxígeno y nutrientes',mode:'explain',locale:'es',client_state_contract:3,
@@ -294,7 +296,11 @@ test('HTTP independent correction replaces a false partial grade before advancin
   assert.equal(h.sandbox.verifyRubricCalls.length,2,'a structural correction is independently rechecked before it can advance');
   const secondPrompt=h.sandbox.verifyRubricCalls[1].input[0].content.map(part=>part.text||'').join('\n');
   assert.match(secondPrompt,/"student_answer_assessment":"correct"/);
+  assert.doesNotMatch(JSON.stringify(response.data),/assessment_reference|PRIVATE_(?:TUTOR|VERIFIER)_REFERENCE/,'the internal reference is never part of the child response or state');
+  assert.doesNotMatch(secondPrompt,/PRIVATE_(?:TUTOR|VERIFIER)_REFERENCE/,'the verifier constructs its own reference');
   await h.drain();
+  assert.ok(h.sandbox.persistedRubricInputs.length);
+  for(const payload of h.sandbox.persistedRubricInputs)assert.doesNotMatch(payload,/assessment_reference|PRIVATE_(?:TUTOR|VERIFIER)_REFERENCE/,'internal references never reach academic memory');
   assert.deepEqual(h.inferences,[]);
 });
 
@@ -342,4 +348,97 @@ test('known material forces a question act in every mode while an unspecified ch
     const schema=a.tutorSchemaForTurn({mode:'explain',scope:{conversation_request:request},pedState:{},turnRel:'check_request'});
     assert.ok(schema.properties.check_question.type.includes('null'),text);
   }
+});
+
+
+test('HTML line breaks preserve the real requested questions before block validation',()=>{
+  const {methods:a}=api(),questions=[
+    '¿Qué sustancias lleva la sangre a las células del cuerpo para que puedan realizar sus funciones correctamente?',
+    '¿Qué órgano es responsable de bombear la sangre a través de las arterias y venas para que llegue a todas las partes del cuerpo?',
+    '¿Qué producto de desecho recoge la sangre de las células y lleva de regreso a los pulmones para ser eliminado?',
+  ];
+  const text='Ahora hazme tres preguntas nuevas: una sobre qué lleva la sangre a las células, otra sobre qué órgano la impulsa y otra sobre qué recoge de las células.';
+  const request=a.comprehensionRequest(text);
+  assert.equal(request.question_count,3);
+  assert.equal(request.requested_material,text.split(': ')[1]);
+  for(const br of ['<br>','<br/>','<br />','<BR />']){
+    const check=questions.map((question,index)=>`${index+1}. ${question}`).join(br),keys=['oxígeno y nutrientes','corazón','dióxido de carbono'];
+    const result=a.normalizeRequestedCheckOutput({reply:'Vamos a comprobarlo con 3 preguntas.',check_question:check,expected_answer_type:'short_concept',expected_key_ideas:keys},{request,incoming:{},concept:'Sistema circulatorio'});
+    assert.deepEqual(plain(a.splitCheckQuestions(result.check_question)),questions,br);
+    assert.equal(result.check_question,questions.map((question,index)=>`${index+1}. ${question}`).join('\n'),br);
+    assert.deepEqual(plain(result.expected_key_ideas),keys,'valid model questions must not trigger fallback keys');
+    assert.doesNotMatch(result.check_question,/<br|idea principal|Qué ejemplo/i);
+    const remaining=`2. ${questions[1]}${br}3. ${questions[2]}`;
+    assert.deepEqual(plain(a.indexedCheckQuestions(remaining).map(item=>item.number)),[2,3],'original labels survive HTML line breaks');
+  }
+});
+
+for(const mode of ['homework','ask','review','explain','exam','practice'])
+test(`HTTP a recoverable verifier conflict preserves the pending ${mode} question and learning state`,async()=>{
+  const h=api(),question='3. ¿Qué recoge la sangre de las células del cuerpo y lleva de regreso a los pulmones?',questionId=`question:conflict:${mode}`;
+  const incoming=h.methods.sanitizePedagogicalState({...state,current_mode:mode,pending_question:question,pending_question_id:questionId,expected_answer_type:'open',expected_key_ideas:['dióxido de carbono'],likely_misconceptions:['confundir lo que transporta con lo que recoge'],conversation_stage:mode==='exam'?'examining':mode==='practice'?'practicing':'awaiting_student_answer',turn_index:6,last_tutor_act:'ask_open',explained_points:['La circulación conecta los órganos del cuerpo'],known_points:['El corazón impulsa la sangre'],unresolved_question:question,expected_student_act:'answer',last_question_type:'open',next_teaching_goal:'comprobar la última respuesta',confusion_count:1,simplification_level:1},mode);
+  const modeState={question_number:2,difficulty:2,correct_count:2,partial_count:0,incorrect_count:0,focus:'la sangre'};
+  h.sandbox.conflictVerifyCalls=0;
+  vm.runInContext(`
+    moderate=async()=>({flagged:false});
+    classifyScope=async()=>({scope:'school',subject:'Ciencias Naturales',concept:'la sangre',needs_clarification:false,self_contained:true});
+    tutor=async()=>({data:{reply:'Correcto: recoge dióxido de carbono.',subject:'Ciencias Naturales',concept:'la sangre',help_level:5,check_question:null,practice_suggestion:null,student_answer_assessment:'correct',answer_feedback:{correct_part:'Correcto.',correction:null,complete_answer:'Recoge dióxido de carbono.',explanation:'Lo transporta hasta los pulmones.'},needs_clarification:false,strategy_used:'direct_explanation',mode_state:{question_number:4,correct_count:3},expected_answer_type:'none',expected_key_ideas:[],likely_misconceptions:[],conversation_stage:'complete',tutor_act:'correct',new_explained_points:['Afirmación que aún no ha superado verificación']},usage:{}});
+    verify=async()=>{conflictVerifyCalls++;return{data:{verdict:'factual_error',verified:false,requires_clarification:false,blocking:true,issues:['disputa no resuelta'],corrected_reply:conflictVerifyCalls===1?'Propuesta de corrección pendiente de verificar.':null},usage:{}};};
+  `,h.sandbox);
+  const response=await h.fetchTurn({text:'3. El dióxido de carbono',mode,locale:'es',client_state_contract:3,
+    request_id:`request:conflict:${mode}`,client_turn_id:`request:conflict:${mode}`,session_id:`session:conflict:${mode}`,student_action:'answer',answered_question_id:questionId,
+    pedagogical_state:incoming,mode_state:modeState,activity_state:{contract_version:3,session_id:`session:conflict:${mode}`,mode,phase:'WAIT',question_id:questionId,question_number:3,correct_count:2,partial_count:0,incorrect_count:0,difficulty:2,hints_used:1,last_action_id:null,next_transition:'ASSESS'},history:[],
+  });
+  assert.equal(response.status,200,JSON.stringify(response.data));
+  assert.equal(response.data.verification_status,'verification_conflict');
+  assert.equal(response.data.retryable,true);
+  assert.equal(response.data.verification_rechecked,true);
+  assert.equal(response.data.student_answer_assessment,'not_applicable');
+  assert.equal(response.data.check_question,question);
+  assert.deepEqual(plain(response.data.pedagogical_state),{...plain(incoming),student_answer_assessment:'not_applicable'},'no unverified explanation, key, counter or new question may replace canonical state');
+  assert.deepEqual(plain(response.data.mode_state),modeState);
+  assert.equal(response.data.activity_state.question_id,questionId);
+  assert.equal(response.data.activity_state.phase,'WAIT');
+  assert.equal(response.data.activity_state.correct_count,2);
+  assert.equal(response.data.activity_state.question_number,3,'the active question number does not change on a recoverable conflict');
+  assert.equal(response.data.activity_state.hints_used,1);
+  assert.equal(h.sandbox.conflictVerifyCalls,2);
+  await h.drain();
+  assert.deepEqual(h.inferences,[]);
+});
+
+
+test('answer schemas build an internal minimal reference before grading and a verifier verdict',async()=>{
+  const h=api(),actual=vm.runInContext('({tutor,verify})',h.sandbox),question='¿Qué le prestó Marta a Luis?';
+  const pedState=h.methods.sanitizePedagogicalState({...state,active_subject:'Lengua Castellana',active_topic:'comprensión lectora',active_concept:'comprensión lectora',pending_question:question,expected_key_ideas:['un lápiz']},'explain');
+  h.sandbox.referenceContractCalls=[];
+  vm.runInContext(`structured=async(_env,args)=>{referenceContractCalls.push(JSON.parse(JSON.stringify(args)));return{data:{},usage:{}};};`,h.sandbox);
+  const args={text:'Un lápiz',image:null,mode:'explain',ctx:{base:{edad:10},profile:{stage:'primaria',school_year:'5º de Primaria'},memory:[],mastery:[]},scope:{scope:'school',subject:'Lengua Castellana',concept:'comprensión lectora'},history:[{role:'assistant',text:'Marta le prestó un lápiz a Luis.',check_question:question}],curriculum:[],mathCheck:null,vision:null,externalEvidence:null,modeState:{},practiceTarget:null,pedState,turnRel:'answer_to_pending',factAnchor:null,directKnowledge:false,repetitionGuard:null,answerAnchor:null};
+  await actual.tutor(h.env,args);
+  await actual.verify(h.env,{...args,tutorOutput:{reply:'Correcto.',student_answer_assessment:'correct',answer_feedback:{correct_part:'Correcto.',correction:null,complete_answer:'Un lápiz.',explanation:'Se pregunta por el objeto prestado.'},check_question:null,expected_key_ideas:['UNUSED_NEXT_QUESTION_KEY'],assessment_reference:{items:[{question_number:1,requested_information:'PRIVATE_TUTOR_REFERENCE',required_constraints:[],minimum_sufficient_answer:'un lápiz'}]}}});
+  assert.equal(h.sandbox.referenceContractCalls.length,2);
+  for(const [index,call] of h.sandbox.referenceContractCalls.entries()){
+    const keys=Object.keys(call.schema.properties);
+    assert.deepEqual(keys.slice(0,3),['assessment_reference','answer_feedback','student_answer_assessment']);
+    assert.deepEqual(plain(call.schema.required.slice(0,3)),['assessment_reference','answer_feedback','student_answer_assessment']);
+    const item=call.schema.properties.assessment_reference.properties.items.items;
+    assert.deepEqual(Object.keys(item.properties),['question_number','requested_information','required_constraints','minimum_sufficient_answer']);
+    assert.deepEqual(plain(item.required),['question_number','requested_information','required_constraints','minimum_sufficient_answer']);
+    assert.equal(item.properties.required_constraints.type,'array');
+    assert.equal(item.properties.minimum_sufficient_answer.minLength,1);
+    assert.match(call.instructions,/assessment_reference/);
+    assert.match(call.instructions,/Qué compró Ana/,'the general subject/object distinction is part of the evaluation instruction');
+    if(index===1){
+      assert.equal(keys.at(-1),'verdict');
+      const prompt=call.input[0].content.map(part=>part.text||'').join('\n');
+      assert.doesNotMatch(prompt,/PRIVATE_TUTOR_REFERENCE|UNUSED_NEXT_QUESTION_KEY/);
+      assert.ok(prompt.includes(question));
+      assert.ok(prompt.includes('Un lápiz'));
+    }
+  }
+  for(const turnRel of ['new_topic','check_request','confusion_request']){
+    assert.equal(h.methods.tutorSchemaForTurn({mode:'explain',scope:{},pedState,turnRel}).properties.assessment_reference,undefined,turnRel);
+    assert.equal(h.methods.verifySchemaForTurn({mode:'explain',scope:{},pedState,turnRel}).properties.assessment_reference,undefined,turnRel);
+  }
+  assert.deepEqual(h.inferences,[]);
 });
