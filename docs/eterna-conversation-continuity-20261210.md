@@ -10,13 +10,15 @@ Después de publicar la conversación natural de PR169 se reprodujeron tres fami
 - Tratar una petición de ayuda tras «no sé» como ayuda contextual, sin inventar una respuesta del alumno que calificar.
 - Conservar los números y las preguntas restantes de un bloque. Los índices identifican intentos; solo la evaluación semántica verificada permite completar una pregunta. Un índice vacío, una interrogación o «no sé» no avanzan.
 - Evitar que el fallback de «otra pregunta» vuelva a insertar la pregunta anterior.
+- Evaluar únicamente lo que pide la pregunta contestada: una identificación no exige una justificación no solicitada, y las preguntas todavía no respondidas no hacen incompleta la respuesta actual. Tutor y verificador reciben el mismo contexto reducido; las claves de un bloque solo se asignan si están numeradas explícitamente.
+- Pedir al verificador su propia evaluación y feedback. Si discrepa del tutor, corregir la etiqueta, el texto y el feedback juntos y volver a verificarlos antes de avanzar el bloque.
 - Propagar la cancelación al POST y al polling y comprobar la generación de la petición antes de aplicar datos o cambiar la interfaz. Preservar la reanudación válida tras recarga para el mismo usuario, modo y sesión.
 
 Los modelos, proveedores, presupuestos, autenticación, consentimiento, moderación, reglas por modo y almacenamiento de datos conservan su configuración. No hay migración de base de datos. El token técnico de comprobación de despliegue se renueva por el workflow existente.
 
 ## Verificación
 
-Las nueve nuevas pruebas de aceptación fallan contra PR169 y pasan con esta corrección. Recorren el handler HTTP, el contrato de estado y el procesamiento de respuestas, con tutor, verificador y base de datos simulados explícitamente. Las pruebas DOM reproducen las respuestas y errores tardíos, y verifican también la recuperación válida después de recargar.
+Las nueve primeras pruebas de aceptación fallan contra PR169 y pasan con esta corrección. Recorren el handler HTTP, el contrato de estado y el procesamiento de respuestas, con tutor, verificador y base de datos simulados explícitamente. Otras seis pruebas verifican el alcance de la rúbrica en la entrada real del tutor y del verificador, las claves ambiguas y la reparación coherente de una evaluación contradictoria. Las pruebas DOM reproducen las respuestas y errores tardíos, y verifican también la recuperación válida después de recargar.
 
 Comandos de validación:
 
@@ -26,7 +28,7 @@ node --test qa/eterna-conversation-acceptance-20261210.test.mjs qa/eterna-conver
 COCO_JSDOM_PATH=<jsdom26> node --test qa/eterna-conversation-client-20261210.test.mjs
 ```
 
-La comprobación del modelo real usa el bridge sintético existente: explicación y pregunta, respuesta más petición de otra, petición de ayuda, bloque de tres preguntas y respuestas 1/2/3 en turnos separados. Ese bridge simula perfil y base de datos y amplía únicamente el reloj de inferencia de la prueba; no mide latencia de producción.
+La comprobación del modelo real usa el bridge sintético existente: explicación y pregunta, respuesta más petición de otra, petición de ayuda, bloque de tres preguntas y respuestas 1/2/3 en turnos separados. Detectó que se exigían detalles de otras preguntas y justificaciones no solicitadas; por ello se añadió el contexto de evaluación por ítem y se repite el bloque afectado antes de publicar. Ese bridge simula perfil y base de datos y amplía únicamente el reloj de inferencia de la prueba; no mide latencia de producción.
 
 ## Publicación
 

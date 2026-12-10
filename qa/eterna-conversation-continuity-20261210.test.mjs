@@ -108,6 +108,123 @@ test(`an answer and a request for the next question are both fulfilled: ${text} 
   await h.finish();
 });
 
+function promptObjects(text) {
+  const found=[];
+  for(let start=0;start<text.length;start++){
+    if(text[start]!=='{')continue;
+    let depth=0,quoted=false,escaped=false;
+    for(let end=start;end<text.length;end++){
+      const char=text[end];
+      if(quoted){if(escaped)escaped=false;else if(char==='\\')escaped=true;else if(char==='"')quoted=false;continue;}
+      if(char==='"'){quoted=true;continue;}
+      if(char==='{')depth++;
+      if(char==='}'&&--depth===0){
+        try {found.push(JSON.parse(text.slice(start,end+1)));start=end;} catch {}
+        break;
+      }
+    }
+  }
+  return found;
+}
+
+async function captureGradingInputs({text,pedState}) {
+  const h=harness({enabled:false,factory:false});
+  const actual=vm.runInContext('({tutor,verify,sanitizePedagogicalState})',h.sandbox);
+  h.sandbox.assessmentInputCalls=[];
+  // Capture the real prompt builders at their structured-model boundary.
+  // Return no grade or verdict: no simulated "correct"/"verified" result can
+  // make these assertions pass, and no response rendering is exercised here.
+  vm.runInContext(`structured=async(_env,args)=>{
+    assessmentInputCalls.push(JSON.parse(JSON.stringify(args)));
+    return {data:{},usage:{}};
+  };`,h.sandbox);
+  const ctx={base:{edad:10,apodo:'Prueba'},profile:{stage:'primaria',school_year:'5º de Primaria',autonomous_community:'Andalucía'},
+    memory:[],mastery:[],academic_memory:[],strategy_memory:[]};
+  const incoming=actual.sanitizePedagogicalState(pedState,'explain');
+  const args={text,image:null,mode:'explain',ctx,scope:{scope:'school',subject:'Ciencias Naturales',concept:'la circulación'},
+    history:[{role:'assistant',text:'Estas son las preguntas.',check_question:pedState.pending_question}],
+    curriculum:[],mathCheck:null,vision:null,externalEvidence:null,modeState,practiceTarget:null,
+    pedState:incoming,turnRel:'answer_to_pending',factAnchor:null,directKnowledge:false,repetitionGuard:null,answerAnchor:null};
+  await actual.tutor(h.env,args);
+  await actual.verify(h.env,{...args,tutorOutput:tutorOutput({
+    // Deliberately suspicious proposal: the verifier must independently grade
+    // against the asked item, not accept this blanket requirement as a rubric.
+    reply:'La respuesta está incompleta porque falta explicar todo el tema.',
+    student_answer_assessment:'partial',answer_feedback:{correct_part:null,
+      correction:'Falta una explicación adicional.',complete_answer:'Explicación ampliada.',
+      explanation:'El tema tiene más información.'},
+  })});
+  assert.equal(h.sandbox.assessmentInputCalls.length,2,'exercise both actual prompt builders');
+  assert.deepEqual(h.inferences,[],'the capture boundary must never call a paid model');
+  return plain(h.sandbox.assessmentInputCalls);
+}
+
+const SCOPE_QUESTIONS=[
+  '¿Qué sustancias lleva la sangre a las células del cuerpo?',
+  '¿Qué órgano es responsable de impulsar la sangre a través de las arterias y venas?',
+  '¿Qué recoge la sangre de las células del cuerpo y lleva de regreso a los pulmones?',
+];
+const SCOPE_BLOCK=SCOPE_QUESTIONS.map((question,index)=>`${index+1}. ${question}`).join('\n');
+const SCOPE_STATE={...state,pending_question:SCOPE_BLOCK,pending_question_id:'question:scope:batch',expected_answer_type:'open',
+  expected_key_ideas:['oxígeno y nutrientes','corazón','dióxido de carbono']};
+const gradingCases=[
+  {label:'item 1 does not inherit the waste-removal requirement from item 3',text:'1. Oxígeno y nutrientes',
+    pedState:SCOPE_STATE,number:1,question:SCOPE_QUESTIONS[0],ideas:[],excluded:[2,3]},
+  {label:'item 2 asks for an organ, not an unrequested explanation',text:'2. El corazón',
+    pedState:SCOPE_STATE,number:2,question:SCOPE_QUESTIONS[1],ideas:[],excluded:[1,3]},
+  {label:'only explicitly numbered keys are assigned to a selected batch item',text:'2. El corazón',
+    pedState:{...SCOPE_STATE,expected_key_ideas:['1. oxígeno y nutrientes','2. corazón','3. dióxido de carbono']},
+    number:2,question:SCOPE_QUESTIONS[1],ideas:['corazón'],excluded:[1,3]},
+  {label:'ambiguous unnumbered keys cannot become requirements for one selected item',text:'1. Oxígeno y nutrientes',
+    pedState:{...SCOPE_STATE,expected_key_ideas:['oxígeno','nutrientes','corazón','dióxido de carbono']},
+    number:1,question:SCOPE_QUESTIONS[0],ideas:[],excluded:[2,3]},
+  {label:'a question that explicitly asks why retains that requirement',text:'El corazón, porque sus contracciones impulsan la sangre',
+    pedState:{...state,pending_question:'¿Qué órgano impulsa la sangre y por qué puede hacerlo?',
+      expected_key_ideas:['el corazón','sus contracciones impulsan la sangre']},
+    number:1,question:'¿Qué órgano impulsa la sangre y por qué puede hacerlo?',
+    ideas:['el corazón','sus contracciones impulsan la sangre'],excluded:[]},
+];
+
+for(const example of gradingCases)
+test(`actual tutor and verifier inputs restrict assessment to the asked item: ${example.label}`,async()=>{
+  const calls=await captureGradingInputs(example),contexts=[];
+  for(const [index,call] of calls.entries()){
+    const body=call.input.flatMap(message=>message.content||[]).filter(part=>part.type==='input_text').map(part=>part.text).join('\n');
+    // ASSESSMENT_CONTEXT is a machine-readable protocol field. The assertions
+    // deliberately do not depend on the wording of surrounding instructions.
+    const encoded=body.split('\n').find(line=>line.startsWith('ASSESSMENT_CONTEXT='));
+    assert.ok(encoded,`${index===0?'tutor':'verifier'} must receive the explicit assessment contract`);
+    const context=JSON.parse(encoded.slice('ASSESSMENT_CONTEXT='.length));
+    contexts.push(context);
+    assert.equal(context.version,'question-assessment-v1');
+    assert.equal(context.requirements_source,'question_text');
+    assert.equal(context.unrequested_detail_is_optional,true);
+    assert.equal(context.unattempted_items_are_not_missing,true);
+    assert.equal(context.check_extra_claims,true,'an extra false assertion must still be evaluated');
+    assert.equal(context.keys_are_reference_not_extra_requirements,true);
+    assert.deepEqual(context.excluded_question_numbers,example.excluded);
+    assert.equal(context.items.length,1);
+    assert.equal(context.items[0].question_number,example.number);
+    assert.equal(context.items[0].question,example.question,'do not append requirements to the question actually asked');
+    assert.deepEqual(context.items[0].expected_key_ideas,example.ideas);
+    assert.ok(context.items[0].student_answer);
+    const narrow=promptObjects(body).filter(object=>Object.hasOwn(object,'pending_question')&&Object.hasOwn(object,'expected_key_ideas'));
+    assert.ok(narrow.length,'the prompt must carry the narrowed pedagogical state');
+    for(const rubric of narrow){
+      assert.ok(rubric.pending_question.includes(example.question));
+      for(const number of example.excluded)assert.ok(!rubric.pending_question.includes(SCOPE_QUESTIONS[number-1]),'an unattempted question cannot remain inside the grading state');
+      const ideas=rubric.expected_key_ideas.map(value=>value.replace(/^\s*\d+[.)]\s*/,''));
+      assert.deepEqual(ideas,example.ideas,'the grading state cannot leak answer keys for other questions');
+    }
+  }
+  assert.deepEqual(contexts[1],contexts[0],'tutor and verifier must independently receive the same grading scope');
+  const verifySchema=calls[1].schema;
+  assert.ok(verifySchema.required.includes('student_answer_assessment'));
+  assert.deepEqual(verifySchema.properties.student_answer_assessment.enum,['correct','partial','incorrect']);
+  assert.ok(verifySchema.required.includes('answer_feedback'));
+  assert.equal(verifySchema.properties.answer_feedback.type,'object','a verifier verdict alone does not establish a correct assessment');
+});
+
 test('a partially correct answer is corrected before fulfilling a request for another question',async()=>{
   const text='Nutrientes y desechos, hazme otra pregunta';
   const initial={...state,pending_question:'¿Qué lleva la sangre hasta las células?',
@@ -215,5 +332,44 @@ test(`answering only item 1 preserves unattempted items when the tutor check is 
   assert.equal(completed.student_answer_assessment,'correct');
   assert.equal(completed.check_question,null,'a completed batch must stay closed even if the tutor echoes it');
   assert.equal(completed.pedagogical_state.pending_question,null);
+  await h.finish();
+});
+
+test('a verifier grade correction without corrected_reply cannot leave contradictory verified feedback',async()=>{
+  const text='1. Oxígeno y nutrientes';
+  const h=conversation({[text]:tutorOutput({
+    reply:'Tu respuesta es parcialmente correcta porque la sangre también recoge desechos.',
+    student_answer_assessment:'partial',answered_question_numbers:[1],
+    answer_feedback:{correct_part:'La sangre lleva oxígeno y nutrientes a las células.',
+      correction:'Falta mencionar los desechos que recoge.',
+      complete_answer:'Lleva oxígeno y nutrientes y recoge desechos.',
+      explanation:'La sangre realiza más funciones.'},
+    check_question:SCOPE_BLOCK,expected_answer_type:'open',expected_key_ideas:SCOPE_STATE.expected_key_ideas,
+    conversation_stage:'awaiting_student_answer',tutor_act:'ask_open',
+  })},{initial:SCOPE_STATE});
+  const proposed=[];
+  h.sandbox.verify=async(_env,args)=>{
+    proposed.push(plain(args.tutorOutput));
+    return {data:{verdict:'verified',verified:true,requires_clarification:false,blocking:false,
+      issues:[],corrected_reply:null,student_answer_assessment:'correct',answer_feedback:{
+        correct_part:'Oxígeno y nutrientes es la respuesta correcta a la pregunta 1.',correction:null,
+        complete_answer:'La sangre lleva oxígeno y nutrientes a las células.',
+        explanation:'La pregunta pide las sustancias que entrega a las células.'}},usage:{}};
+  };
+  const data=await h.send(text,{intent:'answer_check'});
+  assert.equal(proposed[0]?.student_answer_assessment,'partial','start from the actual contradictory tutor proposal');
+  if(data.verification_status==='verified'){
+    assert.equal(data.student_answer_assessment,'correct','verified grading must use the independent correction');
+    assert.doesNotMatch(data.reply,/parcialmente correct|incomplet|falta mencionar los desechos/i,
+      'a correct label cannot retain the old partial-answer feedback');
+    assert.match(data.reply,/oxígeno y nutrientes/i);
+    const remaining=`2. ${SCOPE_QUESTIONS[1]}\n3. ${SCOPE_QUESTIONS[2]}`;
+    assert.equal(data.pedagogical_state.pending_question,remaining,'progress must reflect the repaired grade');
+    assert.equal(data.check_question,remaining);
+  }else{
+    assert.ok(['verification_conflict','needs_clarification'].includes(data.verification_status),
+      'an unresolved grade/text disagreement must use an explicit non-verified response');
+    assert.notEqual(data.ui_status?.kind,'verified');
+  }
   await h.finish();
 });

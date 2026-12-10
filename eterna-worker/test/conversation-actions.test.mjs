@@ -6,7 +6,7 @@ import {harness} from './sprint-harness.mjs';
 const plain = value => JSON.parse(JSON.stringify(value));
 function api() {
   const h = harness({enabled:false, factory:false});
-  const methods = vm.runInContext('({comprehensionRequest,contextualCheckRequest,answerThenCheckRequest,requestedCheckForTurn,turnRelation,contextualAcademicScope,learningActivityContext,sanitizePedagogicalState,normalizeRequestedCheckOutput,normalizeAnswerFeedback,singleStudentAct,expectedIdeaMatch,deterministicPendingNumericTurn,validCheckBlock,remainingCheckBatch,tutorSchemaForTurn,tutorTurnInstruction,buildPedagogicalState})',h.sandbox);
+  const methods = vm.runInContext('({comprehensionRequest,contextualCheckRequest,answerThenCheckRequest,requestedCheckForTurn,turnRelation,contextualAcademicScope,learningActivityContext,sanitizePedagogicalState,normalizeRequestedCheckOutput,normalizeAnswerFeedback,singleStudentAct,expectedIdeaMatch,deterministicPendingNumericTurn,validCheckBlock,remainingCheckBatch,assessmentContextForTurn,assessmentPedagogicalState,coherentAnswerVerification,verifySchemaForTurn,tutorSchemaForTurn,tutorTurnInstruction,buildPedagogicalState})',h.sandbox);
   return {...h, methods};
 }
 const pending = '¿Qué transporta la sangre hasta las células?';
@@ -221,6 +221,79 @@ for(const mode of ['practice','exam'])test(`HTTP help preserves the active ${mod
   assert.equal(response.data.activity_state.question_number,1,'the first question is still active');
   assert.equal(response.data.mode_state.correct_count,0);
   assert.equal(response.data.mode_state.incorrect_count,0);
+  await h.drain();
+  assert.deepEqual(h.inferences,[]);
+});
+
+
+test('labelled answer keys stay tied to original question numbers as a batch progresses',()=>{
+  const {methods:a}=api(),incoming={...state,pending_question:three.map((q,i)=>`${i+1}. ${q}`).join('\n'),expected_key_ideas:['1. oxígeno y nutrientes','2. corazón','3. desechos']};
+  const first=a.remainingCheckBatch({incoming,tutorData:{answered_question_numbers:[1]},assessment:'correct',studentText:'1. Oxígeno y nutrientes'});
+  assert.deepEqual(plain(first.ideas),['2. corazón','3. desechos']);
+  const next={...incoming,pending_question:first.check,expected_key_ideas:first.ideas};
+  const rubric=a.assessmentContextForTurn({text:'2. El corazón',pedState:next,turnRel:'answer_to_pending'});
+  assert.deepEqual(plain(rubric.items),[{question_number:2,question:three[1],student_answer:'El corazón',expected_key_ideas:['corazón']}]);
+  assert.deepEqual(plain(rubric.excluded_question_numbers),[3]);
+  assert.equal(next.pending_question,first.check,'the canonical batch is not mutated while narrowing the rubric');
+  const second=a.remainingCheckBatch({incoming:next,tutorData:{answered_question_numbers:[2]},assessment:'correct',studentText:'2. El corazón'});
+  assert.deepEqual(plain(second.ideas),['3. desechos']);
+  const ambiguous={...incoming,expected_key_ideas:['oxígeno','nutrientes','corazón']};
+  assert.deepEqual(plain(a.assessmentContextForTurn({text:'2. El corazón',pedState:ambiguous,turnRel:'answer_to_pending'}).items[0].expected_key_ideas),[],'equal counts do not establish which question an unlabelled key belongs to');
+  assert.deepEqual(plain(a.remainingCheckBatch({incoming:ambiguous,tutorData:{answered_question_numbers:[1]},assessment:'correct',studentText:'1. Oxígeno y nutrientes'}).ideas),[]);
+});
+
+test('independent assessment disagreement cannot be approved by a verified flag',()=>{
+  const {methods:a}=api(),assessmentContext=a.assessmentContextForTurn({text:'El corazón',pedState:{...state,pending_question:three[1],expected_key_ideas:['corazón']},turnRel:'answer_to_pending'});
+  // The actual 2026-12-10 smoke called this partial for omitting an explanation
+  // that the question had never requested. A corrected label must change all
+  // output fields together, even when the verifier omits corrected_reply.
+  const tutorOutput={reply:'Tu respuesta es parcialmente correcta. Falta la explicación de por qué el corazón es esencial.',student_answer_assessment:'partial'};
+  const answer_feedback={correct_part:'Correcto.',correction:null,complete_answer:'El corazón impulsa la sangre.',explanation:'La pregunta pedía identificar el órgano.'};
+  const verified={verdict:'verified',verified:true,requires_clarification:false,blocking:false,issues:[],corrected_reply:null,student_answer_assessment:'correct',answer_feedback};
+  const repair=a.coherentAnswerVerification(verified,{assessmentContext,tutorOutput,mode:'explain'});
+  assert.equal(repair.verdict,'contradiction');
+  assert.equal(repair.verified,false);
+  assert.equal(repair.student_answer_assessment,'correct');
+  assert.match(repair.corrected_reply,/Correcto/);
+  assert.doesNotMatch(repair.corrected_reply,/parcial|Falta/);
+  const absent=a.coherentAnswerVerification({...verified,student_answer_assessment:undefined},{assessmentContext,tutorOutput,mode:'explain'});
+  assert.equal(absent.verified,false);
+  assert.equal(absent.blocking,true);
+  assert.equal(absent.corrected_reply,null);
+  const repaired={...tutorOutput,student_answer_assessment:'correct',answer_feedback,reply:repair.corrected_reply};
+  assert.equal(a.coherentAnswerVerification(verified,{assessmentContext,tutorOutput:repaired,mode:'explain'}).verified,true);
+});
+
+test('HTTP independent correction replaces a false partial grade before advancing the batch',async()=>{
+  const h=api(),block=three.map((q,i)=>`${i+1}. ${q}`).join('\n');
+  h.sandbox.rubricBlock=block;
+  h.sandbox.verifyRubricCalls=[];
+  vm.runInContext(`
+    moderate=async()=>({flagged:false});
+    classifyScope=async()=>({scope:'school',subject:'Ciencias Naturales',concept:'la sangre',needs_clarification:false,self_contained:true});
+    tutor=async()=>({data:{reply:'Tu respuesta es parcialmente correcta.',subject:'Ciencias Naturales',concept:'la sangre',help_level:1,check_question:rubricBlock,practice_suggestion:null,student_answer_assessment:'partial',answer_feedback:{correct_part:'La sangre lleva oxígeno y nutrientes a las células.',correction:'Falta mencionar que recoge desechos metabólicos.',complete_answer:'Lleva oxígeno y nutrientes y recoge desechos.',explanation:'La sangre también recoge desechos.'},needs_clarification:false,strategy_used:'direct_explanation',mode_state:{},expected_answer_type:'open',expected_key_ideas:['oxígeno y nutrientes','corazón','desechos'],likely_misconceptions:[],conversation_stage:'awaiting_student_answer',tutor_act:'ask_open',new_explained_points:[],answered_question_numbers:[1]},usage:{}});
+    structured=async(env,args)=>{
+      verifyRubricCalls.push(args);
+      if(args.name!=='eterna_verify_v32')throw new Error('Unexpected inference '+args.name);
+      return{data:{verdict:'verified',verified:true,requires_clarification:false,blocking:false,issues:[],corrected_reply:null,student_answer_assessment:'correct',answer_feedback:{correct_part:'Correcto.',correction:null,complete_answer:'La sangre lleva oxígeno y nutrientes a las células.',explanation:'Eso responde a las sustancias que llegan a las células.'}},usage:{}};
+    };
+  `,h.sandbox);
+  const response=await h.fetchTurn({text:'1. Oxígeno y nutrientes',mode:'explain',locale:'es',client_state_contract:3,
+    request_id:'request:scoped-assessment:1',client_turn_id:'request:scoped-assessment:1',session_id:'session:scoped-assessment',student_action:'answer',answered_question_id:'question:one',
+    pedagogical_state:{...state,pending_question:block,expected_answer_type:'open',expected_key_ideas:['oxígeno y nutrientes','corazón','desechos']},
+    mode_state:{question_number:0,difficulty:2,correct_count:0,partial_count:0,incorrect_count:0},history:[],
+  });
+  assert.equal(response.status,200,JSON.stringify(response.data));
+  assert.equal(response.data.verification_status,'verified');
+  assert.equal(response.data.verification_repaired,true);
+  assert.equal(response.data.verification_rechecked,true);
+  assert.equal(response.data.student_answer_assessment,'correct');
+  assert.doesNotMatch(response.data.reply,/parcial|Falta|desechos/i);
+  assert.equal(response.data.pedagogical_state.pending_question,`2. ${three[1]}\n3. ${three[2]}`);
+  assert.deepEqual(plain(response.data.pedagogical_state.expected_key_ideas),[],'ambiguous unnumbered keys cannot become requirements for the remaining items');
+  assert.equal(h.sandbox.verifyRubricCalls.length,2,'a structural correction is independently rechecked before it can advance');
+  const secondPrompt=h.sandbox.verifyRubricCalls[1].input[0].content.map(part=>part.text||'').join('\n');
+  assert.match(secondPrompt,/"student_answer_assessment":"correct"/);
   await h.drain();
   assert.deepEqual(h.inferences,[]);
 });
