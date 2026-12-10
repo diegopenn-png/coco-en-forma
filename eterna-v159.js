@@ -10,7 +10,7 @@
 (function(){
   "use strict";
 
-  var VERSION="160.99.26-explain-entry";
+  var VERSION="160.100.132-natural-conversation";
   var DEFAULT_MODE="explain";
   var DATA_CACHE_MS=15000;
   var RESUME_KEY="coco_eterna_resume_after_auth_v1603";
@@ -52,7 +52,9 @@
   function tr(source){return window.CocoLocale?.t(source)||source}
   function cfg(){return window.COCO_CONFIG||{}}
   function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"})[c]})}
-  function cleanText(v){return String(v==null?"":v).replace(/\*\*(.*?)\*\*/gs,"$1").replace(/__(.*?)__/gs,"$1").replace(/`([^`]+)`/g,"$1").replace(/^\s{0,3}#{1,6}\s+/gm,"").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/\b(VERIFIED|NEEDS_CLARIFICATION|VERIFICATION_CONFLICT|BLOCKED_OUT_OF_SCOPE|BLOCKED_SAFETY)\b/g,"").replace(/\n{3,}/g,"\n\n").trim()}
+  function cleanText(v){return String(v==null?"":v).replace(/\*\*(.*?)\*\*/gs,"$1").replace(/__(.*?)__/gs,"$1").replace(/`([^`]+)`/g,"$1").replace(/^\s{0,3}#{1,6}\s+/gm,"").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/\b(?:VERIFIED|NEEDS_CLARIFICATION|VERIFICATION_CONFLICT|BLOCKED_OUT_OF_SCOPE|BLOCKED_SAFETY)\b(?:\s*[:：]\s*)?/g,"").replace(/\n{3,}/g,"\n\n").trim()}
+  function cleanReplyText(v){return cleanText(v).replace(/^(?:[:：]\s*)+(?=\S)/,"")}
+  function assistantMessageText(text,meta){var reply=cleanReplyText(text),question=cleanText(meta&&meta.check_question||""),normalized=conversationNorm(question);return question&&normalized&&conversationNorm(reply).indexOf(normalized)<0?[reply,question].filter(Boolean).join("\n\n"):reply}
   function cleanMetaText(v){var s=cleanText(v);return /^(?:null|undefined|none|n\/?a|na)$/i.test(s)?"":s}
   function displayUserName(v){var s=cleanText(v).replace(/\s+/g," ").trim();if(!s)return"";return s.replace(/(^|[\s'’-])([a-záéíóúüñ])/g,function(_,sep,ch){return sep+ch.toLocaleUpperCase("es-ES")})}
   function endpoint(path){var base=String(cfg().eternaEndpoint||"").replace(/\/+$/,""),p=String(path||"");return base?base+(p.charAt(0)==="/"?p:"/"+p):""}
@@ -89,52 +91,53 @@
   function pendingTopicLabel(cs){cs=cs||state.conversationState||freshConversationState();return cleanText(cs.concept||cs.current_topic||cs.subject||"el tema que estamos viendo")}
   function topicReturnWords(value){var ignored={volvamos:1,retomemos:1,retoma:1,retomar:1,vuelve:1,regresemos:1,regresa:1,sigamos:1,continuemos:1,continua:1,continuar:1,tema:1,anterior:1,antes:1,donde:1,dejamos:1,estabamos:1,viendo:1,con:1,los:1,las:1,una:1,uno:1,unos:1,unas:1,del:1,por:1,para:1,que:1};return conversationNorm(value).split(" ").filter(function(word){return word.length>=5&&!ignored[word]})}
   function namedReturnToSuspended(raw){var target=state.pedagogicalState&&state.pedagogicalState.suspended_topic,n=conversationNorm(raw);if(!target||!/\b(?:volvamos|retomemos|retoma|retomar|vuelve|regresemos|regresa|sigamos|continuemos|continua|continuar)\b/.test(n))return false;var asked=topicReturnWords(n),known=topicReturnWords([target.topic,target.subject,target.concept].filter(Boolean).join(" "));return asked.some(function(a){return known.some(function(k){return a===k||a.length>=5&&k.length>=5&&a.slice(0,5)===k.slice(0,5)})})}
+  function explicitCheckRequest(raw){
+    var n=conversationNorm(raw);
+    // Quoted language exercises and an explicit refusal are not quiz commands.
+    if(/^(?:(?:por favor|please)\s+)?(?:que significa|como se dice|traduce|analiza|what does|translate|analyze)\b/.test(n)||/^(?:explica(?:me)?|explain)\s+(?:la (?:frase|expresion|oracion)|the (?:phrase|sentence|expression))\b/.test(n)||/\b(?:no me (?:hagas|pongas|preguntes)|no quiero (?:preguntas|una prueba)|sin preguntas|don['’]?t (?:ask|test|quiz))\b/.test(n))return false;
+    return /\b(?:hazme|haceme|haznos|ponme|ponnos|preparame|dame)\b.{0,70}\b(?:preguntas?|prueba|test|quiz|examen|ejercicios?)\b/.test(n)||/\b(?:preguntame|preguntanos|examiname|evaluame|ponme a prueba)\b/.test(n)||/\bhazme\s+\d+\s*pre\b/.test(n)||/^(?:(?:y|ahora|otra|una)\s+)*(?:pregunta|prueba)(?:\s+por favor)?$/.test(n)||/\b(?:quiz me|test me|ask me.{0,50}questions?)\b/.test(n)
+  }
   function resolveContextualTurn(raw){
-    var cs=state.conversationState||freshConversationState(),n=conversationNorm(raw),last=lastAssistantTurn(),check=last&&last.meta&&last.meta.check_question?cleanText(last.meta.check_question):cleanText(cs.unresolved_question),topic=pendingTopicLabel(cs),isCheck=cs.expected_student_act==="answer_check"||Boolean(check&&last&&last.meta&&last.meta.check_question),relationalActive=Boolean(state.pedagogicalState&&state.pedagogicalState.relational_thread),standaloneSubject=standaloneSchoolSubject(raw);
+    var cs=state.conversationState||freshConversationState(),n=conversationNorm(raw),last=lastAssistantTurn(),check=last&&last.meta&&last.meta.check_question?cleanText(last.meta.check_question):cleanText(cs.unresolved_question),isCheck=cs.expected_student_act==="answer_check"||Boolean(check&&last&&last.meta&&last.meta.check_question),relationalActive=Boolean(state.pedagogicalState&&state.pedagogicalState.relational_thread),standaloneSubject=standaloneSchoolSubject(raw);
+    // These are optional hints. Keep the student's words and active state intact;
+    // the server resolves meaning, safety interruptions and topic transitions.
     var result={text:raw,intent:"question_or_new_topic",directive:null};
     var returnTopic=/\b(?:volvamos|retomemos|retoma|retomar|vuelve|regresemos|regresa|sigamos)\b.{0,45}\b(?:lo\s+anterior|lo\s+de\s+antes|tema\s+anterior|tema\s+de\s+antes|estabamos\s+viendo|dejamos)\b/.test(n)||/^(?:continuemos|sigamos)\s+con\s+(?:lo\s+)?(?:anterior|de\s+antes)$/.test(n)||namedReturnToSuspended(raw);
-    var explicitSwitch=/^(?:(?:vale|ok)\s+)?(?:ahora|otra pregunta|cambiando de tema|cambio de tema)\b/.test(n);
+    var explicitSwitch=/^(?:(?:vale|ok)\s+)?(?:otra pregunta|cambiando de tema|cambio de tema|nuevo tema|quise decir|queria decir|me referia a|i meant)\b/.test(n);
     var explicitNewTopic=explicitSwitch||/^(?:y\s+)?(?:(?:quien|quienes|que|cual|cuales|cuanto|cuantos|donde|cuando)\s+.{3,}|(?:por que|como)\s+.{4,}|define\s+.{3,}|explicame\s+que\s+es\s+.{3,})$/.test(n)&&!/\b(?:eso|esto|aquello|esa|ese|lo anterior|lo de antes|cada cosa|los dos|ambos|el primero|el segundo|el otro)\b/.test(n);
     var contextualRequest=last&&/^(?:(?:y|pero|ahora) )?(?:traduc(?:e|elo|ela|eme)|en (?:ingles|frances|aleman|italiano)|como se pronuncia|por que .+|como funciona (?:eso|esto)|(?:dame|ponme) (?:un|otro) ejemplo|otro ejemplo)\b/.test(n);
     if(returnTopic){
-      result.text=raw;result.intent="return_topic";result.directive="RETURN_TOPIC"
+      result.intent="return_topic";result.directive="RETURN_TOPIC"
+    }else if(explicitCheckRequest(raw)){
+      result.intent="request_check";result.directive="ASK_CHECK"
     }else if(contextualRequest){
       result.intent="contextual_reference";result.directive="RESOLVE_CONTEXT"
     }else if(explicitNewTopic||standaloneSubject){
-      state.conversationState=freshConversationState();cs=state.conversationState;result.intent="new_topic";result.directive="EXPLAIN"
+      result.intent="new_topic";result.directive="EXPLAIN"
     }else if(relationalActive){
-      result.text=raw;result.intent="relational_followup";result.directive=null
-    }else if(n==="si"){
-      if(isCheck){result.text="Mi respuesta a tu última comprobación es sí. Evalúala usando exactamente la pregunta anterior: "+check;result.intent="answer_check"}
-      else{result.text="Sí. Continúa con la explicación que acababas de ofrecer sobre "+topic+" y resuelve lo que quedó pendiente.";result.intent="continue_pending";result.directive="ADVANCE"}
-    }else if(n==="no"){
-      if(isCheck){result.text="Mi respuesta a tu última comprobación es no. Evalúala usando exactamente la pregunta anterior: "+check;result.intent="answer_check"}
-      else{result.text="No. No continúes por la opción que acababas de ofrecer. Mantén el contexto de "+topic+" y espera una nueva pregunta.";result.intent="decline_continuation"}
+      result.intent="relational_followup"
+    }else if(n==="si"||n==="no"){
+      if(isCheck)result.intent="answer_check";
+      else if(n==="si"){result.intent="continue_pending";result.directive="ADVANCE"}
+      else result.intent="decline_continuation"
     }else if(n==="dime"||n==="cuentame"||n==="continua"||n==="sigue"){
-      result.text="Continúa ahora con lo que quedó pendiente sobre "+topic+". No repitas lo ya explicado; avanza al siguiente punto útil.";result.intent="continue_pending";result.directive="ADVANCE"
+      result.intent="continue_pending";result.directive="ADVANCE"
     }else if(n==="por que"||n==="y por que"){
-      result.text="Explica por qué ocurre lo que acabamos de mencionar sobre "+topic+". Responde a la causa de la referencia anterior, sin cambiar de tema.";result.intent="ask_cause";result.directive="EXPLAIN_CAUSE"
+      result.intent="ask_cause";result.directive="EXPLAIN_CAUSE"
     }else if(n==="como"||n==="y como"){
-      result.text="Explica cómo funciona o cómo ocurre lo que acabamos de mencionar sobre "+topic+". Describe el mecanismo de la referencia anterior, sin cambiar de tema.";result.intent="ask_mechanism";result.directive="EXPLAIN_MECHANISM"
+      result.intent="ask_mechanism";result.directive="EXPLAIN_MECHANISM"
     }else if(n==="y despues"||n==="despues"){
-      result.text="Continúa con la siguiente etapa causal o temporal de lo que estábamos explicando sobre "+topic+". No vuelvas al principio.";result.intent="advance_sequence";result.directive="ADVANCE"
-    }else if(/^(no entendi|no lo entendi|no entiendo|no lo entiendo|sigo sin entender)$/.test(n)){
-      result.text="No lo entendí. Explícame de nuevo "+topic+" con una estrategia realmente distinta: cambia la representación, analogía o ejemplo y divide la idea en menos pasos. No reformules simplemente la misma explicación.";result.intent="confused";result.directive="CHANGE_STRATEGY";cs.confusion_level=Math.min(5,Number(cs.confusion_level||0)+1)
-    }else if(/^(otra vez|repitelo|repite|dimelo otra vez|dilo otra vez|explicamelo otra vez)$/.test(n)){
-      result.text="Explícame de nuevo "+topic+" con una estrategia realmente distinta. No repitas la misma formulación: cambia de representación, ejemplo, analogía o pasos y parte de lo que ya estaba explicado.";result.intent="confused";result.directive="CHANGE_STRATEGY";cs.confusion_level=Math.min(5,Number(cs.confusion_level||0)+1)
+      result.intent="advance_sequence";result.directive="ADVANCE"
+    }else if(/^(no entendi|no lo entendi|no entiendo|no lo entiendo|sigo sin entender|otra vez|repitelo|repite|dimelo otra vez|dilo otra vez|explicamelo otra vez)$/.test(n)){
+      result.intent="confused";result.directive="CHANGE_STRATEGY"
     }else if(/^(mas facil|mas sencillo|simplifica)$/.test(n)){
-      result.text="Explícame "+topic+" más fácil: menos palabras, menos abstracción y menos pasos, pero mantén la precisión. No repitas literalmente la respuesta anterior.";result.intent="simplify";result.directive="SIMPLIFY";cs.confusion_level=Math.min(5,Number(cs.confusion_level||0)+1)
+      result.intent="simplify";result.directive="SIMPLIFY"
     }else if(/^(mas dificil|mas tecnico|profundiza)$/.test(n)){
-      result.text="Explícame "+topic+" con más profundidad técnica y abstracción, manteniendo el contexto anterior y sin repetir lo ya explicado.";result.intent="deepen";result.directive="ADVANCE"
+      result.intent="deepen";result.directive="ADVANCE"
     }else if(/\b(?:cada cosa|los dos|ambos|el primero|el segundo|el otro|lo anterior|lo de antes)\b/.test(n)&&last){
-      result.text=raw;result.intent="contextual_reference";result.directive="RESOLVE_CONTEXT"
-    }else if(isCheck){
-      /* v160.88.1: cualquier respuesta académica normal a una comprobación
-         pendiente se conserva literal y se etiqueta como answer_check. Los
-         comandos contextuales y cambios de tema de arriba mantienen prioridad. */
-      result.text=raw;result.intent="answer_check"
+      result.intent="contextual_reference";result.directive="RESOLVE_CONTEXT"
     }
-    cs.last_user_intent=result.intent;cs.student_intent=result.intent;state.conversationState=cs;return result
+    return result
   }
   function inferTutorAct(data,reply,turn){
     var cs=state.conversationState||freshConversationState(),assessment=String(data&&data.student_answer_assessment||"not_applicable"),text=conversationNorm(reply);
@@ -148,9 +151,9 @@
     return"EXPLAIN"
   }
   function updateConversationState(data,reply,turn,meta){
-    var cs=state.conversationState||freshConversationState(),subject=cleanMetaText(data&&data.subject||meta&&meta.subject||""),concept=cleanMetaText(data&&data.concept||meta&&meta.concept||"");
+    var serverIntent=data&&data.pedagogical_state&&data.pedagogical_state.last_student_intent,cs=serverIntent==="new_topic"?freshConversationState():state.conversationState||freshConversationState(),subject=cleanMetaText(data&&data.subject||meta&&meta.subject||""),concept=cleanMetaText(data&&data.concept||meta&&meta.concept||"");
     if(subject)cs.subject=subject;if(concept){cs.concept=concept;cs.current_topic=concept}else if(subject&&!cs.current_topic)cs.current_topic=subject;
-    cs.student_intent=turn&&turn.intent||cs.student_intent;cs.last_user_intent=turn&&turn.intent||cs.last_user_intent;cs.help_level=data&&data.help_level!=null?data.help_level:cs.help_level;cs.strategy_used=cleanText(data&&data.strategy_used||meta&&meta.strategy_used||"")||cs.strategy_used;
+    cs.student_intent=serverIntent||turn&&turn.intent||cs.student_intent;cs.last_user_intent=serverIntent||turn&&turn.intent||cs.last_user_intent;cs.help_level=data&&data.help_level!=null?data.help_level:cs.help_level;cs.strategy_used=cleanText(data&&data.strategy_used||meta&&meta.strategy_used||"")||cs.strategy_used;
     cs.tutor_act=inferTutorAct(data,reply,turn);cs.last_question_type=data&&data.check_question?"check":cs.tutor_act==="OFFER_CONTINUATION"?"continuation":null;
     cs.expected_student_act=data&&data.check_question?"answer_check":cs.tutor_act==="OFFER_CONTINUATION"?"yes_no_continuation":null;
     cs.unresolved_question=cleanText(data&&data.check_question||"")||((cs.tutor_act==="OFFER_CONTINUATION")?cleanText(reply):null);
@@ -742,11 +745,11 @@
   function appendMessage(role,text,meta,scroll,actionable){
     var chat=overlay().querySelector("[data-et-chat]"),welcome=chat.querySelector(".eternaV160Start");if(welcome)welcome.remove();
     var row=document.createElement("div");row.className="eternaV159Msg "+role;
-    var tags="",safeSubject=cleanMetaText(meta&&meta.subject);if(safeSubject)tags+='<span class="eternaV159Tag">'+esc(safeSubject)+'</span>';if(meta&&meta.help_level!=null)tags+='<span class="eternaV159Tag">Ayuda '+esc(meta.help_level)+'/5</span>';
+    var shownText=role==="assistant"?cleanReplyText(text):cleanText(text);
     var copyAction=role==="assistant"?'<button type="button" class="eternaV159Copy" data-et-copy aria-label="Copiar respuesta">⧉ Copiar</button>':"";
-    var content='<div class="eternaV159Bubble">'+esc(cleanText(text))+(tags?'<div class="eternaV159Meta">'+tags+"</div>":"")+"</div>";
+    var content='<div class="eternaV159Bubble">'+esc(shownText)+"</div>";
     row.innerHTML=role==="assistant"?'<div class="eternaV159Avatar" aria-hidden="true">✦</div>'+content+copyAction:content;chat.appendChild(row);
-    if(role==="assistant"){var copy=row.querySelector("[data-et-copy]");if(copy)copy.onclick=async function(){var v=cleanText(text);try{if(navigator.clipboard&&navigator.clipboard.writeText)await navigator.clipboard.writeText(v);else{var ta=document.createElement("textarea");ta.value=v;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();document.execCommand("copy");ta.remove()}copy.textContent="Copiado ✓";setTimeout(function(){copy.textContent="⧉ Copiar"},1400)}catch(e){copy.textContent="No se pudo copiar"}}}
+    if(role==="assistant"){var copy=row.querySelector("[data-et-copy]");if(copy)copy.onclick=async function(){var v=assistantMessageText(text,meta);try{if(navigator.clipboard&&navigator.clipboard.writeText)await navigator.clipboard.writeText(v);else{var ta=document.createElement("textarea");ta.value=v;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();document.execCommand("copy");ta.remove()}copy.textContent="Copiado ✓";setTimeout(function(){copy.textContent="⧉ Copiar"},1400)}catch(e){copy.textContent="No se pudo copiar"}}}
     if(role==="assistant"&&meta&&meta.verification_status==="verified"){
       var canAct=messageIsActionable(meta,actionable);if(canAct)removeStaleQuickActions();
       if(meta.check_question){var check=document.createElement("div");check.className="eternaV159Check";if(canAct)check.setAttribute("data-et-actionable","1");check.innerHTML='<b>'+esc(questionHeading(state.mode))+'</b><p>'+esc(cleanText(meta.check_question))+'</p>'+(canAct?'<button type="button" data-et-answer>Responder</button>':"");var answer=check.querySelector("[data-et-answer]");if(answer)answer.onclick=function(){var i=overlay().querySelector("[data-et-input]");i.setAttribute("data-coco-source-placeholder","Escribe tu respuesta…");i.placeholder=tr("Escribe tu respuesta…");i.focus()};chat.appendChild(check)}
@@ -802,7 +805,7 @@
   function responseDedupeKey(data,context){return String(data&&data.event_id||data&&data.response_id||data&&data.request_id||context&&context.request_id||"")}
   function applyChatResponse(data,context){
     var c=stateContract();if(!c||!data||typeof data!=="object"||!responseContextValid(data,context))return{applied:false,reason:"STALE_CONTEXT"};
-    var reply=cleanText(data.reply||"");if(!reply)return{applied:false,reason:"EMPTY_REPLY"};
+    var reply=cleanReplyText(data.reply||"");if(!reply)return{applied:false,reason:"EMPTY_REPLY"};
     var key=responseDedupeKey(data,context);if(key&&state.appliedResponses.has(key))return{applied:false,duplicate:true};
     context.activity=context.activity||currentActivity();var activity=data.activity_state&&typeof data.activity_state==="object"?c.sanitizeActivityState(data.activity_state,{mode:context.mode,session_id:context.session_id}):legacyActivityFromResponse(data,context),valid=c.validateActivityRequest(activity,{expected_mode:context.mode,expected_session_id:context.session_id});
     if(!valid.ok)return{applied:false,reason:"INVALID_ACTIVITY_STATE",errors:valid.errors};
@@ -815,7 +818,7 @@
     if(context.userEntry&&data.canonical_turn)context.userEntry.api_text=data.canonical_turn.text;
     if(context.userEntry)state.history.push(context.userEntry);
     if(data.canonical_turn)meta.api_question=data.canonical_turn.check_question;
-    state.history.push({role:"assistant",text:reply,api_text:data.canonical_turn?.reply||reply,meta:meta});state.lastReply=reply;persistLearningSession();var voiceDialog=window.__ETERNA_VOICE_DIALOG_ACTIVE__===true;renderModeBar();appendMessage("assistant",reply,meta,true,true);if(voiceDialog||(data.verification_status==="verified"&&data.auto_speak===true))speak(reply,1,null,voiceDialog);if(voiceDialog){window.__ETERNA_SUPPRESS_SYNTHETIC_LISTEN_UNTIL__=Date.now()+5000;window.__ETERNA_VOICE_DIALOG_ACTIVE__=false}clearImage();state.inputSource="text";state.dataLoadedAt=0;setResultStatus(data);try{window.dispatchEvent(new CustomEvent("coco:eterna-response-applied",{detail:{request_id:context.request_id,client_turn_id:context.client_turn_id,session_id:context.session_id,mode:context.mode}}))}catch(e){}return{applied:true,activity_state:valid.state,meta:meta}
+    state.history.push({role:"assistant",text:reply,api_text:data.canonical_turn?.reply||reply,meta:meta});state.lastReply=assistantMessageText(reply,meta);persistLearningSession();var voiceDialog=window.__ETERNA_VOICE_DIALOG_ACTIVE__===true;renderModeBar();removeStaleQuickActions();appendMessage("assistant",reply,meta,true,true);if(voiceDialog||(data.verification_status==="verified"&&data.auto_speak===true))speak(state.lastReply,1,null,voiceDialog);if(voiceDialog){window.__ETERNA_SUPPRESS_SYNTHETIC_LISTEN_UNTIL__=Date.now()+5000;window.__ETERNA_VOICE_DIALOG_ACTIVE__=false}clearImage();state.inputSource="text";state.dataLoadedAt=0;setResultStatus(data);try{window.dispatchEvent(new CustomEvent("coco:eterna-response-applied",{detail:{request_id:context.request_id,client_turn_id:context.client_turn_id,session_id:context.session_id,mode:context.mode}}))}catch(e){}return{applied:true,activity_state:valid.state,meta:meta}
   }
 
   async function send(options){
@@ -824,7 +827,7 @@
     var o=overlay(),input=o.querySelector("[data-et-input]"),rawText=String(options.text==null?input.value||"":options.text).trim();if(!rawText){setStatus("Escribe una pregunta o usa el micrófono","warn");input.focus();syncSendAvailability();return}
     var turn=resolveContextualTurn(rawText);
     var activity=ensureActivity(state.mode,false);if(!activity){setStatus("Falta cargar el contrato de actividad","warn");return}
-    var inferredAction=options.studentAction||(turn.intent==="contextual_reference"?"continue":null)||(turn.intent==="new_topic"?"new_topic":turn.intent==="return_topic"?"return_topic":turn.intent==="relational_followup"?"continue":activity.phase==="WAIT"?"answer":activity.phase==="NEXT"?"continue":"continue"),answeredQuestionId=activity.phase==="WAIT"&&inferredAction==="answer"?activity.question_id:(options.questionId||null),requestId=opaqueId("request"),clientTurnId=opaqueId("turn"),controller=typeof AbortController!=="undefined"?new AbortController():null,epoch=state.activityEpoch;
+    var inferredAction=options.studentAction||(["contextual_reference","request_check","continue_pending","decline_continuation","confused","simplify","ask_cause","ask_mechanism","advance_sequence","deepen"].includes(turn.intent)?"continue":null)||(turn.intent==="new_topic"?"new_topic":turn.intent==="return_topic"?"return_topic":turn.intent==="relational_followup"?"continue":activity.phase==="WAIT"?"answer":activity.phase==="NEXT"?"continue":"continue"),answeredQuestionId=activity.phase==="WAIT"&&inferredAction==="answer"?activity.question_id:(options.questionId||null),requestId=opaqueId("request"),clientTurnId=opaqueId("turn"),controller=typeof AbortController!=="undefined"?new AbortController():null,epoch=state.activityEpoch;
     state.busy=true;input.disabled=true;o.querySelector("[data-et-send]").disabled=true;setThinking(true);
     var apiHistory=historyForApi(),shown=options.displayText||rawText,userEntry={role:"user",text:shown,api_text:rawText,meta:{student_intent:turn.intent,student_action:inferredAction,answered_question_id:answeredQuestionId}};appendMessage("user",shown,null,true,false);input.value="";setStatus("Eterna está pensando y comprobando…","warn");
     var context={uid:sessionUserId(),mode:state.mode,session_id:activity.session_id,activity:activity,epoch:epoch,request_id:requestId,client_turn_id:clientTurnId,answered_question_id:answeredQuestionId,student_action:inferredAction,turn:turn,userEntry:userEntry,controller:controller};state.activeRequest=context;

@@ -10,7 +10,7 @@ test("the bottom composer exposes an accessible Pensando indicator", () => {
   const css = read("eterna-v159.css");
   const composer = core.slice(core.indexOf('<div class="eternaV159Composer"'), core.indexOf("</main>"));
 
-  assert.match(core, /160\.99\.26-explain-entry/);
+  assert.match(core, /160\.100\.132-natural-conversation/);
   assert.match(composer, /data-et-thinking role="status" aria-live="polite" aria-atomic="true"/);
   assert.match(composer, /<span>Pensando…<\/span>/);
   assert.ok(composer.indexOf("data-et-thinking") < composer.indexOf("eternaV159InputRow"));
@@ -46,7 +46,7 @@ test("the PWA invalidates the human-teacher assets as one release", () => {
 
   assert.match(index, /eterna-v159\.css\?v=160980/);
   assert.match(index, /eterna-v159\.js\?v=160115/);
-  assert.match(index, /sw\.js\?v=160118-r1/);
+  assert.match(index, /sw\.js\?v=20261209-cache-v1/);
   assertPwaRelease(serviceWorker);
 });
 

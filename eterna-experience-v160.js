@@ -8,7 +8,7 @@
   if(root.__ETERNA_EXPERIENCE_V16049__)return;
   root.__ETERNA_EXPERIENCE_V16049__=true;
 
-  var VERSION="160.93.10-canonical-expired-checkout";
+  var VERSION="160.100.132-natural-conversation";
   var LOAD_INTENT=String(root.__COCO_ETERNA_LOAD_INTENT__||"idle");
   var PENDING_JOB_KEY="coco_eterna_pending_job_v16074";
   var BACKGROUND_JOB_TTL_MS=5*60*1000;
@@ -37,6 +37,7 @@
   function composer(){var o=overlay();return o&&o.querySelector("[data-et-composer]")}
   function clean(v){return String(v==null?"":v).replace(/\s+/g," ").trim()}
   function norm(v){return clean(v).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()}
+  function questionNorm(v){return norm(v).replace(/[¿?¡!.,;:]+/g," ").replace(/\s+/g," ").trim()}
   function endpoint(path){
     var c=root.COCO_CONFIG||{},base=String(c.eternaEndpoint||"").replace(/\/+$/,""),p=String(path||"");
     return base?base+(p.charAt(0)==="/"?p:"/"+p):""
@@ -54,8 +55,7 @@
     s.textContent=[
       "#eternaOverlayV159 .eternaV159Check,#eternaOverlayV159 .eternaV159Mission{display:none!important}",
       "#eternaOverlayV159 .eternaV160HiddenHelpTag{display:none!important}",
-      "#eternaOverlayV159 .eternaV160ConversationCheck{margin-top:14px;padding-top:12px;border-top:1px solid rgba(23,63,89,.12);font-weight:800;line-height:1.45;color:#214d65}",
-      "#eternaOverlayV159 .eternaV160ConversationCheck:before{content:'A ver si lo tenemos';display:block;margin-bottom:5px;color:#6b7f8a;font-size:10px;font-weight:900;letter-spacing:.04em;text-transform:uppercase}",
+      "#eternaOverlayV159 .eternaV160ConversationCheck{margin-top:12px;white-space:pre-line;font:inherit;color:inherit}",
       "#eternaOverlayV159 .eternaV160LiveState{display:none;align-items:center;gap:9px;margin:0 0 8px;padding:9px 12px;border:1px solid #cfe8f2;border-radius:14px;background:#f1faff;color:#315d73;font-size:11px;font-weight:900;line-height:1.2;box-shadow:0 2px 0 rgba(190,224,238,.55)}",
       "#eternaOverlayV159 .eternaV160LiveState.is-visible{display:flex}",
       "#eternaOverlayV159 .eternaV160LiveIcon{display:grid;place-items:center;width:28px;height:28px;flex:0 0 28px;border-radius:10px;background:#e2f5fc;color:#ef6c05;font-size:17px}",
@@ -664,11 +664,11 @@
       if(/^ayuda\s+\d/i.test(clean(tag.textContent)))tag.classList.add("eternaV160HiddenHelpTag")
     });
     c.querySelectorAll(".eternaV159Check").forEach(function(card){
-      var q=clean(card.querySelector("p")&&card.querySelector("p").textContent);
+      var q=String(card.querySelector("p")&&card.querySelector("p").textContent||"").trim();
       var row=findPreviousAssistant(card),bubble=row&&row.querySelector(".eternaV159Bubble");
       if(q&&bubble){
-        var existing=norm(bubble.textContent);
-        var nq=norm(q);
+        var existing=questionNorm(bubble.textContent);
+        var nq=questionNorm(q);
         if(nq&&existing.indexOf(nq)<0&&!bubble.querySelector(".eternaV160ConversationCheck")){
           var inline=document.createElement("div");
           inline.className="eternaV160ConversationCheck";
@@ -1394,7 +1394,7 @@
       resumePendingChatJob()
     },{passive:true});
     root.addEventListener("coco:eterna-response-applied",function(event){clearThinkingStages();var pending=pendingJobRead(),detail=event&&event.detail||{};if(pending&&detail.request_id===pending.request_id&&detail.client_turn_id===pending.client_turn_id&&detail.session_id===pending.session_id&&detail.mode===pending.mode){activeBackgroundJobId="";pendingJobClear(pending.id)}});
-    root.addEventListener("coco:eterna-context-invalidated",function(){clearThinkingStages();pendingJobClear();activeBackgroundJobId=""});
+    root.addEventListener("coco:eterna-context-invalidated",function(){clearThinkingStages();pendingJobClear();activeBackgroundJobId="";lastPedagogicalState=null});
     root.addEventListener("coco:eterna-ui-reset",function(){clearThinkingStages();setLive("","");setVoicePanel(false)});
     root.addEventListener("resize",function(){
       if(resizeRaf)return;

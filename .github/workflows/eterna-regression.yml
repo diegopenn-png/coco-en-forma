@@ -91,6 +91,10 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/coco-startup-qa" --no-audit --no-fund jsdom@26
           COCO_JSDOM_PATH="$RUNNER_TEMP/coco-startup-qa/node_modules/jsdom" node --test qa/first-paint.test.cjs qa/startup-light.test.cjs qa/navigation/recovery.test.cjs qa/i18n.test.cjs
+      - name: Check natural conversation and answer feedback
+        run: |
+          node --test qa/eterna-conversation-acceptance-20261210.test.mjs
+          COCO_JSDOM_PATH="$RUNNER_TEMP/coco-startup-qa/node_modules/jsdom" node --test qa/eterna-conversation-client-20261210.test.mjs
       - name: Check localized discovery pages and crawlable language links
         run: |
           COCO_JSDOM_PATH="$RUNNER_TEMP/coco-startup-qa/node_modules/jsdom" node --test qa/localized-landings.test.mjs qa/discovery-landings.test.mjs qa/seo-indexing.test.mjs

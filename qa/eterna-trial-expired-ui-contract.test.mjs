@@ -9,7 +9,7 @@ const css = readFileSync(new URL("../eterna-v159.css", import.meta.url), "utf8")
 const index = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const sw = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
 
-assert.match(client, /160\.99\.26-explain-entry/);
+assert.match(client, /160\.100\.132-natural-conversation/);
 assert.match(client, /function trialExpired\(\)/);
 assert.match(client, /status==="expired"/);
 assert.match(client, /status==="trialing"&&\(!Number\.isFinite\(end\)\|\|end<=Date\.now\(\)\)/);
@@ -64,7 +64,7 @@ assert.match(css, /@media\(max-width:760px\).*\.eternaV160ExpiredPlans\{grid-tem
 assert.match(index, /eterna-v159\.css\?v=160980/);
 assert.match(index, /eterna-state-contract-v3\.js\?v=160920/);
 assert.match(index, /eterna-v159\.js\?v=160115/);
-assert.match(index, /coco-v153-fixes\.js\?v=20261122-4/);
+assert.match(index, /coco-v153-fixes\.js\?v=liga1/);
 assertPwaRelease(sw);
 
 console.log("Eterna trial-expired conversion contract: OK");
