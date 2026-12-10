@@ -22,7 +22,7 @@ test("Eterna has one canonical Worker entrypoint", () => {
   assert.match(wrangler, /"VERIFIER_MODEL"\s*:\s*"@cf\/meta\/llama-3\.1-8b-instruct-fast"/);
   assert.match(wrangler, /"TUTOR_REASONING_EFFORT"\s*:\s*"high"/);
   assert.match(wrangler, /"VERIFIER_REASONING_EFFORT"\s*:\s*"high"/);
-  assert.match(worker, /160\.100\.4-conversation-continuity/);
+  assert.match(worker, /160\.100\.5-context-repair/);
   assert.match(worker, /deterministic_subject_intake_v1:true/);
   assert.match(worker, /current_turn_subject_priority_v1:true/);
   assert.match(worker, /current_image_priority_v1:true/);
@@ -90,9 +90,9 @@ test("Eterna has one canonical Worker entrypoint", () => {
   assert.match(preview, /payload\.features\?\.parental_authorization_gate === true/);
   assert.doesNotMatch(preview, /health\/dependencies/);
   assert.doesNotMatch(preview, /payload\.photo_intake/);
-  assert.match(preview, /grep -F '160\.100\.4-conversation-continuity' eterna-worker\/src\/index\.js/);
-  assert.match(preview, /payload\.version === "160\.100\.4-conversation-continuity"/);
-  assert.match(preview, /API 160\.100\.4-conversation-continuity/);
+  assert.match(preview, /grep -F '160\.100\.5-context-repair' eterna-worker\/src\/index\.js/);
+  assert.match(preview, /payload\.version === "160\.100\.5-context-repair"/);
+  assert.match(preview, /API 160\.100\.5-context-repair/);
   assert.doesNotMatch(wrangler, /gpt-5\.4-(?:mini|nano)/);
   assert.equal(existsSync("eterna-worker/src/src/index.js"), false);
 });

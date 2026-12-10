@@ -38,9 +38,10 @@ function acceptedAnswerAndNext() {
   });
 }
 
-function conversation(outputs,{initial=state}={}) {
+function conversation(outputs,{initial=state,verifications={}}={}) {
   const h=harness({enabled:false,factory:false});
   h.sandbox.continuityOutputs=plain(outputs);
+  h.sandbox.continuityVerifications=plain(verifications);
   h.sandbox.continuityTutorTurns=[];
   const errors=[];
   h.sandbox.console.error=(...args)=>errors.push(args.map(String).join(' '));
@@ -57,8 +58,10 @@ function conversation(outputs,{initial=state}={}) {
       if(!output)throw Error('Missing synthetic tutor fixture for '+args.text);
       return {data:JSON.parse(JSON.stringify(output)),usage:{}};
     };
-    verify=async()=>({data:{verdict:'verified',verified:true,requires_clarification:false,
-      blocking:false,issues:[],corrected_reply:null},usage:{}});
+    verify=async(_env,args)=>({data:continuityVerifications[args.text]
+      ?JSON.parse(JSON.stringify(continuityVerifications[args.text]))
+      :{verdict:'verified',verified:true,requires_clarification:false,
+        blocking:false,issues:[],corrected_reply:null},usage:{}});
   `,h.sandbox);
   let serial=0,previous={pedagogical_state:plain(initial),mode_state:plain(modeState)};
   const history=[{role:'assistant',text:'Vamos a comprobarlo.',check_question:initial.pending_question}];
@@ -294,6 +297,12 @@ function batchReply(checkQuestion,overrides={}) {
     conversation_stage:'awaiting_student_answer',tutor_act:'ask_open',...overrides});
 }
 
+function verifiedCorrectBatch(items,answer) {
+  return{verdict:'verified',verified:true,requires_clarification:false,blocking:false,issues:[],corrected_reply:null,
+    student_answer_assessment:'correct',item_assessments:items,answer_feedback:{correct_part:answer,correction:null,
+      complete_answer:answer,explanation:'La respuesta contesta las preguntas indicadas.'}};
+}
+
 for(const staleCheck of [BLOCK,null])
 test(`answering only item 1 preserves unattempted items when the tutor check is ${staleCheck?'stale':'missing'}`,async()=>{
   const firstText='1. Oxígeno y nutrientes';
@@ -302,18 +311,25 @@ test(`answering only item 1 preserves unattempted items when the tutor check is 
   const thirdText='3. Desechos';
   const remaining=`2. ${QUESTIONS[1]}\n3. ${QUESTIONS[2]}`;
   const h=conversation({
-    [firstText]:batchReply(staleCheck),
+    [firstText]:batchReply(staleCheck,{item_assessments:[{question_number:1,assessment:'correct'}]}),
     [secondText]:batchReply(remaining,{reply:'Correcto: el corazón impulsa la sangre.',
+      item_assessments:[{question_number:2,assessment:'correct'}],
       answer_feedback:{correct_part:'La segunda respuesta es correcta.',correction:null,
         complete_answer:'El corazón impulsa la sangre.',explanation:'Sus contracciones hacen circular la sangre.'}}),
     [thirdText]:batchReply(`3. ${QUESTIONS[2]}`,{reply:'Correcto: recoge los desechos que producen las células.',
       answer_feedback:{correct_part:'La tercera respuesta es correcta.',correction:null,
         complete_answer:'La sangre recoge los desechos de las células.',explanation:'Los transporta a los órganos que los eliminan.'}}),
     [restText]:batchReply(remaining,{reply:'Correcto: el corazón impulsa la sangre y esta recoge desechos.',
+      item_assessments:[{question_number:2,assessment:'correct'},{question_number:3,assessment:'correct'}],
       answer_feedback:{correct_part:'Las respuestas 2 y 3 son correctas.',correction:null,
         complete_answer:'El corazón impulsa la sangre y esta recoge desechos de las células.',
         explanation:'La circulación permite llevar sustancias útiles y retirar residuos.'}}),
-  },{initial:BATCH_STATE});
+  },{initial:BATCH_STATE,verifications:{
+    [firstText]:verifiedCorrectBatch([{question_number:1,assessment:'correct'}],'La sangre lleva oxígeno y nutrientes a las células.'),
+    [secondText]:verifiedCorrectBatch([{question_number:2,assessment:'correct'}],'El corazón impulsa la sangre.'),
+    [restText]:verifiedCorrectBatch([{question_number:2,assessment:'correct'},{question_number:3,assessment:'correct'}],
+      'El corazón impulsa la sangre y esta recoge los desechos de las células.'),
+  }});
   const first=await h.send(firstText,{intent:'answer_check'});
   assert.equal(first.student_answer_assessment,'correct');
   assert.equal(first.check_question,remaining,'keep original numbers so subsequent numbered answers still refer to the same items');
@@ -339,7 +355,7 @@ test('a verifier grade correction without corrected_reply cannot leave contradic
   const text='1. Oxígeno y nutrientes';
   const h=conversation({[text]:tutorOutput({
     reply:'Tu respuesta es parcialmente correcta porque la sangre también recoge desechos.',
-    student_answer_assessment:'partial',answered_question_numbers:[1],
+    student_answer_assessment:'partial',answered_question_numbers:[1],item_assessments:[{question_number:1,assessment:'partial'}],
     answer_feedback:{correct_part:'La sangre lleva oxígeno y nutrientes a las células.',
       correction:'Falta mencionar los desechos que recoge.',
       complete_answer:'Lleva oxígeno y nutrientes y recoge desechos.',
@@ -351,7 +367,7 @@ test('a verifier grade correction without corrected_reply cannot leave contradic
   h.sandbox.verify=async(_env,args)=>{
     proposed.push(plain(args.tutorOutput));
     return {data:{verdict:'verified',verified:true,requires_clarification:false,blocking:false,
-      issues:[],corrected_reply:null,student_answer_assessment:'correct',answer_feedback:{
+      issues:[],corrected_reply:null,student_answer_assessment:'correct',item_assessments:[{question_number:1,assessment:'correct'}],answer_feedback:{
         correct_part:'Oxígeno y nutrientes es la respuesta correcta a la pregunta 1.',correction:null,
         complete_answer:'La sangre lleva oxígeno y nutrientes a las células.',
         explanation:'La pregunta pide las sustancias que entrega a las células.'}},usage:{}};

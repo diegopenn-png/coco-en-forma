@@ -6,7 +6,7 @@ import {harness} from './sprint-harness.mjs';
 const plain = value => JSON.parse(JSON.stringify(value));
 function api() {
   const h = harness({enabled:false, factory:false});
-  const methods = vm.runInContext('({comprehensionRequest,contextualCheckRequest,answerThenCheckRequest,requestedCheckForTurn,turnRelation,contextualAcademicScope,learningActivityContext,sanitizePedagogicalState,normalizeRequestedCheckOutput,normalizeAnswerFeedback,singleStudentAct,expectedIdeaMatch,deterministicPendingNumericTurn,validCheckBlock,remainingCheckBatch,splitCheckQuestions,indexedCheckQuestions,structuredValueMatchesSchema,assessmentContextForTurn,assessmentPedagogicalState,coherentAnswerVerification,verifySchemaForTurn,tutorSchemaForTurn,tutorTurnInstruction,buildPedagogicalState})',h.sandbox);
+  const methods = vm.runInContext('({comprehensionRequest,contextualCheckRequest,answerThenCheckRequest,requestedCheckForTurn,turnRelation,explicitNewTopicRequest,currentTurnContextDecision,resolvedTurnRelation,contextualAcademicScope,learningActivityContext,sanitizePedagogicalState,normalizeRequestedCheckOutput,normalizeAnswerFeedback,singleStudentAct,expectedIdeaMatch,deterministicPendingNumericTurn,validCheckBlock,remainingCheckBatch,normalizedItemAssessments,verifiedBatchItemAssessments,itemAssessmentSummary,splitCheckQuestions,indexedCheckQuestions,structuredValueMatchesSchema,assessmentContextForTurn,assessmentPedagogicalState,coherentAnswerVerification,normalizeVerifyDecision,verifierModelForTurn,modelConfiguration,verifySchemaForTurn,tutorSchemaForTurn,tutorTurnInstruction,buildPedagogicalState})',h.sandbox);
   return {...h, methods};
 }
 const pending = '¿Qué transporta la sangre hasta las células?';
@@ -77,9 +77,9 @@ test('real-model feedback fragments form complete sentences before verification'
 
 test('an unfinished batch retains its remaining questions; a completed stale batch stays closed',()=>{
   const {methods:a}=api(),block=three.map((q,i)=>`${i+1}. ${q}`).join('\n'),incoming={...state,pending_question:block};
-  const partial=a.singleStudentAct({mode:'explain',reply:'Correcto: lleva oxígeno y nutrientes.',tutorData:{check_question:three.slice(1).join('\n')},turnRel:'answer_to_pending',incoming,assessment:'correct',studentText:'1. Oxígeno y nutrientes'});
+  const partial=a.singleStudentAct({mode:'explain',reply:'Correcto: lleva oxígeno y nutrientes.',tutorData:{check_question:three.slice(1).join('\n')},turnRel:'answer_to_pending',incoming,assessment:'correct',studentText:'1. Oxígeno y nutrientes',verifiedItemAssessments:[{question_number:1,assessment:'correct'}]});
   assert.equal((partial.pending_question.match(/\?/g)||[]).length,2);
-  const complete=a.singleStudentAct({mode:'explain',reply:'Correcto: las tres respuestas están bien.',tutorData:{check_question:block},turnRel:'answer_to_pending',incoming,assessment:'correct',studentText:'1. Oxígeno y nutrientes. 2. El corazón. 3. Desechos.'});
+  const complete=a.singleStudentAct({mode:'explain',reply:'Correcto: las tres respuestas están bien.',tutorData:{check_question:block},turnRel:'answer_to_pending',incoming,assessment:'correct',studentText:'1. Oxígeno y nutrientes. 2. El corazón. 3. Desechos.',verifiedItemAssessments:[{question_number:1,assessment:'correct'},{question_number:2,assessment:'correct'},{question_number:3,assessment:'correct'}]});
   assert.equal(complete.pending_question,null);
   assert.equal(complete.display_check,null);
 });
@@ -166,11 +166,11 @@ test('compound requests separate an actual answer from the next-question instruc
 test('an empty numbered placeholder cannot count as an answered item',()=>{
   const {methods:a}=api(),incoming={...state,pending_question:three.map((q,i)=>`${i+1}. ${q}`).join('\n'),expected_key_ideas:['1. oxígeno y nutrientes','2. corazón','3. desechos']};
   for(const answer of ['1. Oxígeno y nutrientes\n2. ','1. Oxígeno y nutrientes\n2. ?','1. Oxígeno y nutrientes\n2. No sé']){
-    const result=a.remainingCheckBatch({incoming,tutorData:{check_question:null,answered_question_numbers:[1,2,3]},assessment:'correct',studentText:answer});
+    const result=a.remainingCheckBatch({incoming,tutorData:{check_question:null,answered_question_numbers:[1,2,3]},assessment:'correct',studentText:answer,verifiedItemAssessments:[{question_number:1,assessment:'correct'},{question_number:2,assessment:'correct'},{question_number:3,assessment:'correct'}]});
     assert.equal(result.check,`2. ${three[1]}\n3. ${three[2]}`,answer);
     assert.deepEqual(plain(result.ideas),['2. corazón','3. desechos']);
   }
-  const partial=a.remainingCheckBatch({incoming,tutorData:{answered_question_numbers:[1]},assessment:'partial',studentText:'1. Nutrientes'});
+  const partial=a.remainingCheckBatch({incoming,tutorData:{answered_question_numbers:[1]},assessment:'partial',studentText:'1. Nutrientes',verifiedItemAssessments:[{question_number:1,assessment:'partial'}]});
   assert.equal(partial.check,incoming.pending_question,'an index cannot turn partial semantic feedback into mastery');
 });
 
@@ -178,7 +178,9 @@ test('unlabelled batch progress requires semantic evidence and incomplete batche
   const {methods:a}=api(),incoming={...state,pending_question:three.map((q,i)=>`${i+1}. ${q}`).join('\n'),expected_key_ideas:['1. oxígeno y nutrientes','2. corazón','3. desechos']};
   const noEvidence=a.remainingCheckBatch({incoming,tutorData:{check_question:null},assessment:'correct',studentText:'Oxígeno y nutrientes'});
   assert.equal(noEvidence.check,incoming.pending_question);
-  const evidence=a.remainingCheckBatch({incoming,tutorData:{check_question:null,answered_question_numbers:[1]},assessment:'correct',studentText:'Oxígeno y nutrientes'});
+  const attemptsOnly=a.remainingCheckBatch({incoming,tutorData:{check_question:null,answered_question_numbers:[1]},assessment:'correct',studentText:'Oxígeno y nutrientes'});
+  assert.equal(attemptsOnly.check,incoming.pending_question,'an attempted number is not a verified correct result');
+  const evidence=a.remainingCheckBatch({incoming,studentText:'Oxígeno y nutrientes',verifiedItemAssessments:[{question_number:1,assessment:'correct'}]});
   assert.equal(evidence.check,`2. ${three[1]}\n3. ${three[2]}`);
   const schema=a.tutorSchemaForTurn({mode:'explain',pedState:incoming,turnRel:'answer_to_pending'});
   assert.ok(schema.required.includes('answered_question_numbers'));
@@ -228,18 +230,18 @@ for(const mode of ['practice','exam'])test(`HTTP help preserves the active ${mod
 
 test('labelled answer keys stay tied to original question numbers as a batch progresses',()=>{
   const {methods:a}=api(),incoming={...state,pending_question:three.map((q,i)=>`${i+1}. ${q}`).join('\n'),expected_key_ideas:['1. oxígeno y nutrientes','2. corazón','3. desechos']};
-  const first=a.remainingCheckBatch({incoming,tutorData:{answered_question_numbers:[1]},assessment:'correct',studentText:'1. Oxígeno y nutrientes'});
+  const first=a.remainingCheckBatch({incoming,studentText:'1. Oxígeno y nutrientes',verifiedItemAssessments:[{question_number:1,assessment:'correct'}]});
   assert.deepEqual(plain(first.ideas),['2. corazón','3. desechos']);
   const next={...incoming,pending_question:first.check,expected_key_ideas:first.ideas};
   const rubric=a.assessmentContextForTurn({text:'2. El corazón',pedState:next,turnRel:'answer_to_pending'});
   assert.deepEqual(plain(rubric.items),[{question_number:2,question:three[1],student_answer:'El corazón',expected_key_ideas:['corazón']}]);
   assert.deepEqual(plain(rubric.excluded_question_numbers),[3]);
   assert.equal(next.pending_question,first.check,'the canonical batch is not mutated while narrowing the rubric');
-  const second=a.remainingCheckBatch({incoming:next,tutorData:{answered_question_numbers:[2]},assessment:'correct',studentText:'2. El corazón'});
+  const second=a.remainingCheckBatch({incoming:next,studentText:'2. El corazón',verifiedItemAssessments:[{question_number:2,assessment:'correct'}]});
   assert.deepEqual(plain(second.ideas),['3. desechos']);
   const ambiguous={...incoming,expected_key_ideas:['oxígeno','nutrientes','corazón']};
   assert.deepEqual(plain(a.assessmentContextForTurn({text:'2. El corazón',pedState:ambiguous,turnRel:'answer_to_pending'}).items[0].expected_key_ideas),[],'equal counts do not establish which question an unlabelled key belongs to');
-  assert.deepEqual(plain(a.remainingCheckBatch({incoming:ambiguous,tutorData:{answered_question_numbers:[1]},assessment:'correct',studentText:'1. Oxígeno y nutrientes'}).ideas),[]);
+  assert.deepEqual(plain(a.remainingCheckBatch({incoming:ambiguous,studentText:'1. Oxígeno y nutrientes',verifiedItemAssessments:[{question_number:1,assessment:'correct'}]}).ideas),[]);
 });
 
 test('independent assessment disagreement cannot be approved by a verified flag',()=>{
@@ -273,11 +275,11 @@ test('HTTP independent correction replaces a false partial grade before advancin
     moderate=async()=>({flagged:false});
     classifyScope=async()=>({scope:'school',subject:'Ciencias Naturales',concept:'la sangre',needs_clarification:false,self_contained:true});
     const originalSaveRubricMemory=saveMem; saveMem=async(...args)=>{persistedRubricInputs.push(JSON.stringify(args[2]));return originalSaveRubricMemory(...args);};
-    tutor=async()=>({data:{assessment_reference:{items:[{question_number:1,requested_information:'PRIVATE_TUTOR_REFERENCE',required_constraints:[],minimum_sufficient_answer:'Oxígeno y nutrientes'}]},reply:'Tu respuesta es parcialmente correcta.',subject:'Ciencias Naturales',concept:'la sangre',help_level:1,check_question:rubricBlock,practice_suggestion:null,student_answer_assessment:'partial',answer_feedback:{correct_part:'La sangre lleva oxígeno y nutrientes a las células.',correction:'Falta mencionar que recoge desechos metabólicos.',complete_answer:'Lleva oxígeno y nutrientes y recoge desechos.',explanation:'La sangre también recoge desechos.'},needs_clarification:false,strategy_used:'direct_explanation',mode_state:{},expected_answer_type:'open',expected_key_ideas:['oxígeno y nutrientes','corazón','desechos'],likely_misconceptions:[],conversation_stage:'awaiting_student_answer',tutor_act:'ask_open',new_explained_points:[],answered_question_numbers:[1]},usage:{}});
+    tutor=async()=>({data:{assessment_reference:{items:[{question_number:1,requested_information:'PRIVATE_TUTOR_REFERENCE',required_constraints:[],minimum_sufficient_answer:'Oxígeno y nutrientes'}]},reply:'Tu respuesta es parcialmente correcta.',subject:'Ciencias Naturales',concept:'la sangre',help_level:1,check_question:rubricBlock,practice_suggestion:null,student_answer_assessment:'partial',answer_feedback:{correct_part:'La sangre lleva oxígeno y nutrientes a las células.',correction:'Falta mencionar que recoge desechos metabólicos.',complete_answer:'Lleva oxígeno y nutrientes y recoge desechos.',explanation:'La sangre también recoge desechos.'},needs_clarification:false,strategy_used:'direct_explanation',mode_state:{},expected_answer_type:'open',expected_key_ideas:['oxígeno y nutrientes','corazón','desechos'],likely_misconceptions:[],conversation_stage:'awaiting_student_answer',tutor_act:'ask_open',new_explained_points:[],answered_question_numbers:[1],item_assessments:[{question_number:1,assessment:'partial'}]},usage:{}});
     structured=async(env,args)=>{
       verifyRubricCalls.push(args);
       if(args.name!=='eterna_verify_v32')throw new Error('Unexpected inference '+args.name);
-      return{data:{assessment_reference:{items:[{question_number:1,requested_information:'PRIVATE_VERIFIER_REFERENCE',required_constraints:[],minimum_sufficient_answer:'Oxígeno y nutrientes'}]},verdict:'verified',verified:true,requires_clarification:false,blocking:false,issues:[],corrected_reply:null,student_answer_assessment:'correct',answer_feedback:{correct_part:'Correcto.',correction:null,complete_answer:'La sangre lleva oxígeno y nutrientes a las células.',explanation:'Eso responde a las sustancias que llegan a las células.'}},usage:{}};
+      return{data:{assessment_reference:{items:[{question_number:1,requested_information:'PRIVATE_VERIFIER_REFERENCE',required_constraints:[],minimum_sufficient_answer:'Oxígeno y nutrientes'}]},item_assessments:[{question_number:1,assessment:'correct'}],verdict:'verified',verified:true,requires_clarification:false,blocking:false,issues:[],corrected_reply:null,student_answer_assessment:'correct',answer_feedback:{correct_part:'Correcto.',correction:null,complete_answer:'La sangre lleva oxígeno y nutrientes a las células.',explanation:'Eso responde a las sustancias que llegan a las células.'}},usage:{}};
     };
   `,h.sandbox);
   const response=await h.fetchTurn({text:'1. Oxígeno y nutrientes',mode:'explain',locale:'es',client_state_contract:3,
@@ -473,4 +475,225 @@ test('correct feedback confirms once without repeating every model field or chan
     }
   }
   assert.equal(a.normalizeAnswerFeedback(data,{turnRel:'answer_to_pending',mode:'practice'}).reply,data.reply);
+});
+
+test('mixed-block progress uses concordant semantic item results, never a global grade or attempted numbers',()=>{
+  const {methods:a}=api(),incoming={...state,pending_question:three.map((question,index)=>`${index+1}. ${question}`).join('\n')};
+  const context=a.assessmentContextForTurn({text:'1. Oxígeno y nutrientes. 2. Un órgano.',pedState:incoming,turnRel:'answer_to_pending'});
+  const tutorData={student_answer_assessment:'partial',item_assessments:[{question_number:1,assessment:'correct'},{question_number:2,assessment:'partial'}]};
+  const verificationData={student_answer_assessment:'partial',item_assessments:[{question_number:2,assessment:'partial'},{question_number:1,assessment:'correct'}]};
+  const verified=a.verifiedBatchItemAssessments({tutorData,verificationData,assessmentContext:context});
+  assert.deepEqual(plain(verified),tutorData.item_assessments);
+  const next=a.remainingCheckBatch({incoming,studentText:'1. Oxígeno y nutrientes. 2. Un órgano.',verifiedItemAssessments:verified});
+  assert.equal(next.check,`2. ${three[1]}\n3. ${three[2]}`);
+  const disagreement={...verificationData,item_assessments:[{question_number:1,assessment:'incorrect'},{question_number:2,assessment:'partial'}]};
+  assert.equal(a.verifiedBatchItemAssessments({tutorData,verificationData:disagreement,assessmentContext:context}),null,'global partial cannot hide a per-item disagreement');
+  assert.equal(a.verifiedBatchItemAssessments({tutorData,verificationData:{...verificationData,student_answer_assessment:'correct'},assessmentContext:context}),null,'the global grade must agree with the individual semantic results');
+  assert.equal(a.normalizedItemAssessments([{question_number:1,assessment:'correct'},{question_number:1,assessment:'incorrect'}],context),null);
+  assert.equal(a.normalizedItemAssessments([{question_number:1,assessment:'correct'},{question_number:3,assessment:'correct'}],context),null,'unattempted item 3 is outside this assessment');
+  assert.equal(a.normalizedItemAssessments([{question_number:1,assessment:'correct'}],context),null,'every explicitly attempted item needs an independent result');
+  const noEvidence=a.remainingCheckBatch({incoming,tutorData:{...tutorData,answered_question_numbers:[1,2]},assessment:'correct',studentText:'1. Oxígeno y nutrientes. 2. Un órgano.'});
+  assert.equal(noEvidence.check,incoming.pending_question);
+});
+
+test('the compact verifier distinguishes the student attempt from the tutor correction and preserves evidence',async()=>{
+  const cases=[
+    {text:'Porque el Sol gira alrededor de la Tierra.',assessment:'incorrect',reply:'Incorrecto. La principal causa de que la Tierra tenga día y noche es la rotación de la Tierra sobre su eje.'},
+    {text:'Entonces es la Tierra la que gira sobre su eje.',assessment:'correct',reply:'Correcto. La Tierra gira sobre su eje.'},
+  ];
+  // These two role combinations come from the actual follow-up model baseline.
+  // Capture the real verifier request without returning any simulated verdict.
+  for(const example of cases){
+    const h=api(),actual=vm.runInContext('({verify})',h.sandbox),question='¿Cuál es la principal causa de que la Tierra tenga día y noche?';
+    const pedState=h.methods.sanitizePedagogicalState({...state,active_concept:'rotación',pending_question:question,expected_key_ideas:['rotación de la Tierra','eje de la Tierra','luz solar']},'explain');
+    h.sandbox.roleVerificationCalls=[];
+    vm.runInContext(`structured=async(_env,args)=>{roleVerificationCalls.push(JSON.parse(JSON.stringify(args)));return{data:{},usage:{}};};`,h.sandbox);
+    const args={text:example.text,image:null,mode:'explain',ctx:{base:{edad:10},profile:{school_year:'5º de Primaria'},memory:[],mastery:[]},scope:{scope:'school',subject:'Ciencias Naturales',concept:'rotación'},history:[{role:'assistant',text:'La Tierra gira sobre su eje.',check_question:question}],curriculum:[{title:'La Tierra',summary:'Rotación y alternancia del día y la noche.'}],mathCheck:{type:'none'},vision:null,externalEvidence:{text:'Referencia factual disponible.'},pedState,turnRel:'answer_to_pending',factAnchor:'La Tierra gira sobre su eje.',answerAnchor:null,tutorOutput:{reply:example.reply,student_answer_assessment:example.assessment,answer_feedback:{correct_part:example.assessment==='correct'?'La Tierra gira sobre su eje.':null,correction:example.assessment==='incorrect'?example.reply:null,complete_answer:'La rotación de la Tierra sobre su eje.',explanation:'La parte iluminada cambia mientras gira la Tierra.'},check_question:null,expected_key_ideas:['UNRELATED_NEXT_KEY'],assessment_reference:{items:[{question_number:1,requested_information:'TUTOR_PRIVATE_REFERENCE',required_constraints:[],minimum_sufficient_answer:'rotación'}]}}};
+    await actual.verify(h.env,args);
+    const call=h.sandbox.roleVerificationCalls[0],prompt=call.input[0].content.map(part=>part.text||'').join('\n');
+    const payload=JSON.parse(prompt.split('\n').find(line=>line.startsWith('{"verification_target"')));
+    assert.equal(payload.verification_target,'tutor_response');
+    assert.equal(payload.assessment_context.items[0].student_answer,example.text);
+    assert.equal(payload.tutor_response.reply,example.reply);
+    assert.equal(payload.tutor_response.student_answer_assessment,example.assessment);
+    assert.equal(payload.evidence.fact_anchor,args.factAnchor);
+    assert.deepEqual(payload.evidence.math,args.mathCheck);
+    assert.equal(payload.evidence.curriculum[0].title,'La Tierra');
+    assert.equal(payload.evidence.external,args.externalEvidence.text);
+    assert.equal(payload.mode,'explain');
+    assert.ok(payload.mode_contract);
+    assert.equal(payload.student_context.age_profile.age,10);
+    assert.deepEqual(payload.history_for_reference,[{role:'assistant',text:'La Tierra gira sobre su eje.'}]);
+    assert.match(call.instructions,/juzgan exclusivamente la respuesta propuesta del TUTOR/);
+    assert.match(call.instructions,/student_answer_assessment=incorrect y verdict=verified/);
+    assert.doesNotMatch(prompt,/UNRELATED_NEXT_KEY|TUTOR_PRIVATE_REFERENCE/);
+    assert.deepEqual(h.inferences,[]);
+  }
+});
+
+test('explicit tutor factual or mathematical errors override contradictory verified verdicts without blocking benign pedagogy',()=>{
+  const {methods:a}=api();
+  // The actual 70B negative control had these inconsistent verdict/flags.
+  const conflict={verdict:'verified',verified:false,blocking:true,requires_clarification:true,issues:['factual_error'],corrected_reply:'La respuesta del tutor se corrige con la explicación verificada.'};
+  for(const issue of ['factual_error','mathematical_error','math_error: incorrect result','arithmetic_error','tutor_calculation_error']){
+    const result=a.normalizeVerifyDecision({...conflict,issues:[issue]},{stableSchool:true});
+    assert.deepEqual(plain(result),{verdict:'factual_error',status:'verification_conflict',blocking:true,use_correction:true},issue);
+  }
+  assert.equal(a.normalizeVerifyDecision({...conflict,corrected_reply:null}).blocking,true);
+  assert.equal(a.normalizeVerifyDecision({...conflict,corrected_reply:null}).use_correction,false);
+  for(const verdict of ['pedagogy_improvement','verifier_uncertain']){
+    const benign=a.normalizeVerifyDecision({...conflict,verdict,issues:['could_use_a_clearer_example'],corrected_reply:null},{stableSchool:true});
+    assert.equal(benign.status,'verified',verdict);
+    assert.equal(benign.blocking,false,verdict);
+  }
+  const benignMention=a.normalizeVerifyDecision({...conflict,issues:['No factual_error was demonstrated; wording could improve.'],corrected_reply:null},{stableSchool:true});
+  assert.equal(benignMention.blocking,false,'mentioning an error category in ordinary prose is not an explicit error code');
+});
+
+test('independent grade agreement cannot erase a factual rejection of the tutor response',()=>{
+  const {methods:a}=api(),context=a.assessmentContextForTurn({text:'Un libro.',pedState:{...state,pending_question:'¿Qué compró Ana?',expected_key_ideas:['un libro']},turnRel:'answer_to_pending'});
+  const feedback={correct_part:'El alumno identificó bien el objeto.',correction:'La explicación añadida por el tutor es falsa.',complete_answer:'Ana compró un libro.',explanation:'El enunciado dice qué objeto compró Ana.'};
+  const verified=a.coherentAnswerVerification({student_answer_assessment:'correct',answer_feedback:feedback,verdict:'verified',verified:false,blocking:true,requires_clarification:true,issues:['factual_error'],corrected_reply:'Correcto. Ana compró un libro.'},{assessmentContext:context,tutorOutput:{student_answer_assessment:'correct',answer_feedback:feedback},mode:'explain'});
+  const decision=a.normalizeVerifyDecision(verified,{stableSchool:true});
+  assert.equal(decision.status,'verification_conflict');
+  assert.equal(decision.use_correction,true);
+  assert.equal(verified.corrected_reply,'Correcto. Ana compró un libro.');
+});
+
+function verifierRouteArgs(turnRel='answer_to_pending'){
+  return{text:'Un libro.',image:null,mode:'explain',ctx:{base:{edad:10},profile:{school_year:'5º de Primaria'}},scope:{scope:'school',subject:'Lengua Castellana',concept:'comprensión lectora'},history:[{role:'assistant',text:'Ana compró un libro.'}],curriculum:[],mathCheck:null,vision:null,externalEvidence:null,pedState:{...state,active_subject:'Lengua Castellana',active_concept:'comprensión lectora',pending_question:'¿Qué compró Ana?',expected_key_ideas:['un libro']},turnRel,factAnchor:null,answerAnchor:null,tutorOutput:{reply:'Correcto. Un libro.',student_answer_assessment:'correct',answer_feedback:{correct_part:'Correcto. Un libro.',correction:null,complete_answer:'Un libro.',explanation:'Se pregunta por el objeto comprado.'},check_question:null}};
+}
+
+test('only Cloudflare answer assessment selects the configured tutor and health reports both verifier routes',async()=>{
+  const h=api(),actual=vm.runInContext('({verify})',h.sandbox),tutorModel='@cf/meta/llama-3.3-70b-instruct-fp8-fast',verifierModel='@cf/meta/llama-3.1-8b-instruct-fast';
+  h.sandbox.verifierRouteCalls=[];
+  vm.runInContext(`structured=async(_env,args)=>{verifierRouteCalls.push(JSON.parse(JSON.stringify(args)));return{data:{},usage:{}};};`,h.sandbox);
+  const cloudflare={...h.env,AI_PROVIDER:'cloudflare',AI:{run:async()=>{throw new Error('test must not make provider calls')}},TUTOR_MODEL:tutorModel,VERIFIER_MODEL:verifierModel};
+  await actual.verify(cloudflare,verifierRouteArgs());
+  await actual.verify(cloudflare,verifierRouteArgs('new_topic'));
+  const openai={...cloudflare,AI_PROVIDER:'openai',TUTOR_MODEL:'gpt-5.6-sol',VERIFIER_MODEL:'gpt-5.6-terra'};
+  await actual.verify(openai,verifierRouteArgs());
+  assert.deepEqual(h.sandbox.verifierRouteCalls.map(call=>call.model),[tutorModel,verifierModel,'gpt-5.6-terra']);
+  assert.equal(h.sandbox.verifierRouteCalls.length,3,'selection replaces the model in the existing call without adding a review call');
+  for(const call of h.sandbox.verifierRouteCalls){assert.equal(call.name,'eterna_verify_v32');assert.equal(call.max_output_tokens,1800);}
+  const cfHealth=h.methods.modelConfiguration(cloudflare),openaiHealth=h.methods.modelConfiguration(openai);
+  assert.equal(cfHealth.verifier.model,verifierModel);
+  assert.equal(cfHealth.verifier.answer_assessment_model,tutorModel);
+  assert.equal(openaiHealth.verifier.model,'gpt-5.6-terra');
+  assert.equal(openaiHealth.verifier.answer_assessment_model,'gpt-5.6-terra');
+  assert.equal(h.methods.verifierModelForTurn({...cloudflare,TUTOR_MODEL:'gpt-5.6-sol'},{assessmentContext:{}}),verifierModel,'an incompatible tutor ID must not be sent to the Cloudflare binding');
+  assert.deepEqual(h.inferences,[]);
+});
+
+test('the answer verifier reserves and settles the existing monthly budget for the actual selected Cloudflare model',async()=>{
+  const h=api(),actual=vm.runInContext('({verify,withAiMonthlyBudget,aiBudgetReserveEstimateEur})',h.sandbox),calls=[],model='@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+  h.sandbox.verifierBudgetRpc=[];h.sandbox.verifierBudgetAllowed=true;
+  vm.runInContext(`supabase=async(_env,path,{body}={})=>{verifierBudgetRpc.push({path,body});return path==='rpc/eterna_ai_budget_reserve'?[{ok:verifierBudgetAllowed,reservation_id:'test-reservation',cap_eur:2,spent_eur:2,reserved_eur:0,remaining_eur:0}]:[];};`,h.sandbox);
+  const args=verifierRouteArgs(),output={assessment_reference:{items:[{question_number:1,requested_information:'El objeto que compró Ana.',required_constraints:[],minimum_sufficient_answer:'Un libro.'}]},answer_feedback:args.tutorOutput.answer_feedback,student_answer_assessment:'correct',verdict:'verified',verified:true,requires_clarification:false,blocking:false,issues:[],corrected_reply:null};
+  const env={...h.env,AI_PROVIDER:'cloudflare',TUTOR_MODEL:model,VERIFIER_MODEL:'@cf/meta/llama-3.1-8b-instruct-fast',AI_MONTHLY_BUDGET_EUR:99,AI_BUDGET_EUR_PER_USD:1,AI_BUDGET_SAFETY_MULTIPLIER:1.15,AI:{run:async(selected,payload)=>{calls.push({selected,payload});return{response:output,usage:{prompt_tokens:1000,completion_tokens:500}};}}};
+  const budgeted=actual.withAiMonthlyBudget(env,'synthetic-budget-user');
+  await actual.verify(budgeted,args);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].selected,model);
+  const reserve=h.sandbox.verifierBudgetRpc.find(call=>call.path==='rpc/eterna_ai_budget_reserve').body,settle=h.sandbox.verifierBudgetRpc.find(call=>call.path==='rpc/eterna_ai_budget_settle').body;
+  assert.equal(reserve.p_cap_eur,2,'a higher configured limit cannot bypass the existing hard cap');
+  assert.equal(reserve.p_reserve_eur,actual.aiBudgetReserveEstimateEur(env,model,calls[0].payload).reserve_eur);
+  assert.equal(settle.p_actual_eur,Number(((1000*.293+500*2.253)/1e6*1.15).toFixed(6)),'settlement uses existing 70B rates, not the general verifier rates');
+  assert.equal(settle.p_input_tokens,1000);assert.equal(settle.p_output_tokens,500);
+  h.sandbox.verifierBudgetAllowed=false;
+  await assert.rejects(actual.verify(budgeted,args),/ETERNA_MONTHLY_AI_BUDGET_REACHED/);
+  assert.equal(calls.length,1,'an exhausted budget prevents provider execution');
+});
+
+for(const mode of ['ask','explain'])for(const firstAssessment of ['incorrect','partial'])test(`HTTP ${mode} retains the original question after ${firstAssessment} so a brief self-correction remains answerable`,async()=>{
+  const h=api(),question='¿A quién le prestó Marta un lápiz?',qid='question:correction:recipient',session=`session:correction:${mode}:${firstAssessment}`,initial={...state,active_subject:'Lengua Castellana',active_topic:'comprensión lectora',active_concept:'comprensión lectora',pending_question:question,pending_question_id:qid,expected_key_ideas:['Luis']};
+  const firstFeedback={correct_part:firstAssessment==='partial'?'Luis es la persona indicada.':null,correction:firstAssessment==='partial'?'Marta prestó el objeto, pero no lo recibió.':'La persona que recibe el lápiz es Luis.',complete_answer:'Marta le prestó un lápiz a Luis.',explanation:'Se pregunta por la persona que recibe el objeto.'};
+  const correctFeedback={correct_part:'Correcto. Luis.',correction:null,complete_answer:'Luis.',explanation:'Luis recibe el lápiz.'};
+  function output(assessment,feedback,check){return{reply:assessment==='correct'?'Correcto. Luis.':'La persona que recibe el lápiz es Luis.',subject:'Lengua Castellana',concept:'comprensión lectora',help_level:assessment==='correct'?0:2,check_question:check,practice_suggestion:null,student_answer_assessment:assessment,answer_feedback:feedback,needs_clarification:false,strategy_used:'direct_explanation',mode_state:{},expected_answer_type:check?'short_concept':'none',expected_key_ideas:check?['Luis']:[],likely_misconceptions:[],conversation_stage:check?'awaiting_student_answer':'complete',tutor_act:check?'ask_short_concept':'correct',new_explained_points:[]};}
+  h.sandbox.correctionOutputs=[output(firstAssessment,firstFeedback,firstAssessment==='incorrect'?question:null),output('correct',correctFeedback,null)];
+  h.sandbox.correctionInputs=[];
+  vm.runInContext(`
+    moderate=async()=>({flagged:false});
+    classifyScope=async()=>({scope:'school',subject:'Lengua Castellana',concept:'comprensión lectora',needs_clarification:false,self_contained:true,conversation_intent:'answer'});
+    tutor=async(_env,args)=>{correctionInputs.push(JSON.parse(JSON.stringify({text:args.text,pending:args.pedState.pending_question,id:args.pedState.pending_question_id,relation:args.turnRel})));return{data:correctionOutputs.shift(),usage:{}};};
+    verify=async(_env,args)=>({data:{student_answer_assessment:args.tutorOutput.student_answer_assessment,answer_feedback:args.tutorOutput.answer_feedback,verdict:'verified',verified:true,requires_clarification:false,blocking:false,issues:[],corrected_reply:null},usage:{}});
+  `,h.sandbox);
+  const base={mode,locale:'es',client_state_contract:3,session_id:session,student_action:'answer',student_intent:'answer_check',answered_question_id:qid,mode_state:{question_number:0,difficulty:2,correct_count:0,partial_count:0,incorrect_count:0},history:[{role:'assistant',text:'Marta le prestó un lápiz a Luis.',check_question:question}]};
+  const first=await h.fetchTurn({...base,text:firstAssessment==='incorrect'?'Marta.':'Luis y Marta.',request_id:'request:correction:first',client_turn_id:'turn:correction:first',pedagogical_state:initial});
+  assert.equal(first.status,200,JSON.stringify(first.data));
+  assert.equal(first.data.student_answer_assessment,firstAssessment);
+  assert.equal(first.data.check_question,question);
+  assert.equal(first.data.pedagogical_state.pending_question,question);
+  assert.equal(first.data.pedagogical_state.pending_question_id,qid);
+  assert.equal(first.data.pedagogical_state.expected_answer_type,'short_concept');
+  assert.deepEqual(plain(first.data.pedagogical_state.expected_key_ideas),['Luis']);
+  assert.equal(first.data.activity_state.phase,'WAIT');
+  const second=await h.fetchTurn({...base,text:'Perdón, quise decir Luis',request_id:'request:correction:second',client_turn_id:'turn:correction:second',activity_state:first.data.activity_state,pedagogical_state:first.data.pedagogical_state,mode_state:first.data.mode_state,history:[...base.history,{role:'user',text:firstAssessment==='incorrect'?'Marta.':'Luis y Marta.'},{role:'assistant',text:first.data.reply,check_question:first.data.check_question}]});
+  assert.equal(second.status,200,JSON.stringify(second.data));
+  assert.equal(second.data.student_answer_assessment,'correct');
+  assert.equal(second.data.pedagogical_state.pending_question,null);
+  assert.equal(second.data.pedagogical_state.pending_question_id,null);
+  assert.equal(h.sandbox.correctionInputs.length,2);
+  assert.equal(h.sandbox.correctionInputs[1].relation,'answer_to_pending');
+  assert.equal(h.sandbox.correctionInputs[1].pending,question);
+  assert.equal(h.sandbox.correctionInputs[1].id,qid);
+  await h.drain();assert.deepEqual(h.inferences,[]);
+});
+
+test('retaining an incomplete answer never overrides an explicit refusal of more questions',()=>{
+  const {methods:a}=api();
+  for(const mode of ['ask','explain']){
+    const result=a.singleStudentAct({mode,reply:'La corrección está explicada.',tutorData:{check_question:state.pending_question},turnRel:'answer_to_pending',incoming:state,assessment:'partial',studentText:'No quiero preguntas, explícame más',activity:{type:'answer_check',check_policy:'never'}});
+    assert.equal(result.pending_question,null,mode);
+    assert.equal(result.display_check,null,mode);
+  }
+});
+
+test('a literal continuation keeps the question opt-out when classification changes subject or subtopic labels',()=>{
+  const {methods:a}=api(),pedState={...state,pending_question:null,pending_question_id:null,expected_answer_type:'none',expected_key_ideas:[],active_subject:'Ciencias Naturales',active_topic:'un tema anterior',active_concept:'un tema anterior',learning_activity_type:'concept_explanation',check_policy:'never',student_answer_assessment:'not_applicable'};
+  // The real final3 smoke kept stale metadata after an explicit no-questions
+  // request. A literal continuation then received a different subject label.
+  for(const conversation_intent of ['continue','new_topic'])for(const text of ['Cuéntame un poco más.','Explícame un poco más','Dime más','Sigue.']){
+    const scope={scope:'school',subject:'Historia',concept:'una etapa histórica posterior',conversation_intent,request_type:'continuation'};
+    const activity=a.learningActivityContext({text,pedState,scope,mode:'explain'});
+    assert.equal(activity.check_policy,'never',`${text} / ${conversation_intent}`);
+    assert.equal(a.explicitNewTopicRequest(text),false,'a continuation without new material cannot explicitly reset the topic');
+    const turnContext=a.currentTurnContextDecision({text,pedState,scope});
+    assert.equal(turnContext.newTopic,false);
+    assert.equal(turnContext.clearPending,false);
+    assert.equal(turnContext.detectedSubject,'Historia','updated labels remain available without inventing a new-topic instruction');
+    assert.equal(a.resolvedTurnRelation({current:'new_topic',text,turnContext,scope,pedState,hasPending:false}),'continuation_request');
+    const act=a.singleStudentAct({mode:'explain',reply:'La siguiente etapa tuvo nuevos cambios políticos y culturales.',tutorData:{check_question:'¿Qué cambió en esta etapa?',new_explained_points:['cambios políticos y culturales']},turnRel:'new_topic',incoming:pedState,assessment:'not_applicable',studentText:text,activity});
+    assert.equal(act.pending_question,null);
+    assert.equal(act.display_check,null);
+  }
+  const withoutContext=a.currentTurnContextDecision({text:'Continúa',pedState:{},history:[],scope:{conversation_intent:'continue'}});
+  assert.equal(withoutContext.continuation,false,'a standalone continue request cannot invent a prior lesson');
+  assert.equal(a.resolvedTurnRelation({current:'new_topic',text:'Continúa',turnContext:withoutContext,scope:{},pedState:{},hasPending:false}),'new_topic');
+  const resumed=a.learningActivityContext({text:'Hazme una pregunta sobre lo que acabas de explicar',pedState,scope:{scope:'school',subject:'Historia',conversation_intent:'request_check'},mode:'explain'});
+  assert.equal(resumed.check_policy,'selective','an explicit request to resume questions still wins');
+  const changed=a.learningActivityContext({text:'Cuéntame un poco más sobre las fracciones',pedState,scope:{scope:'school',subject:'Matemáticas',concept:'fracciones',conversation_intent:'new_topic'},mode:'explain'});
+  assert.equal(changed.check_policy,'selective','the continuation exception contains no new subject material');
+});
+
+for(const example of [
+  {name:'an explicit question block on a new topic',text:'Cambiamos de tema. Hazme tres preguntas, en este orden, sobre las capitales de España, Francia e Italia.',intent:'request_check',action:'new_topic',subject:'Geografía',concept:'Capitales de países europeos',reply:'Puedes responder las preguntas por número.',questions:'1. ¿Cuál es la capital de España?\n2. ¿Cuál es la capital de Francia?\n3. ¿Cuál es la capital de Italia?',points:[]},
+  {name:'a new explanation with an explicit question opt-out',text:'No quiero más preguntas; cuéntame algo sobre la historia de Italia.',intent:'new_topic',action:'continue',subject:'Historia',concept:'Historia de Italia',reply:'Italia estuvo dividida en varios estados antes de su unificación en el siglo XIX.',questions:null,points:['Unificación de Italia']},
+])test(`HTTP verified tutor labels replace stale activity metadata for ${example.name}`,async()=>{
+  const h=api(),incoming={...state,pending_question:null,pending_question_id:null,expected_answer_type:'none',expected_key_ideas:[],active_subject:'Ciencias Naturales',active_topic:'Día y noche',active_concept:'Día y noche',student_answer_assessment:'correct',learning_activity_type:'concept_explanation'};
+  h.sandbox.staleScope={scope:'school',subject:'Ciencias Naturales',concept:'Día y noche',domain:'biology',conversation_intent:example.intent,request_type:'explanation',needs_clarification:false,self_contained:true,sensitive_topic:false,unsafe_action:false};
+  h.sandbox.freshLabelOutput={reply:example.reply,subject:example.subject,concept:example.concept,help_level:0,check_question:example.questions,practice_suggestion:null,student_answer_assessment:'not_applicable',answer_feedback:null,needs_clarification:false,strategy_used:'direct_explanation',mode_state:{},expected_answer_type:example.questions?'open':'none',expected_key_ideas:[],likely_misconceptions:[],conversation_stage:example.questions?'awaiting_student_answer':'explaining',tutor_act:example.questions?'ask_open':'explain',new_explained_points:example.points};
+  vm.runInContext(`moderate=async()=>({flagged:false});classifyScope=async()=>staleScope;tutor=async()=>({data:freshLabelOutput,usage:{}});verify=async()=>({data:{verdict:'verified',verified:true,requires_clarification:false,blocking:false,issues:[],corrected_reply:null},usage:{}});`,h.sandbox);
+  const response=await h.fetchTurn({text:example.text,mode:'explain',locale:'es',client_state_contract:3,request_id:'request:verified-new-labels',client_turn_id:'turn:verified-new-labels',session_id:'session:verified-new-labels',student_action:example.action,student_intent:example.intent==='request_check'?'request_check':null,tutor_directive:example.intent==='request_check'?'ASK_CHECK':null,pedagogical_state:incoming,history:[{role:'assistant',text:'La rotación de la Tierra causa el día y la noche.'}],mode_state:{question_number:0,correct_count:0,partial_count:0,incorrect_count:0,difficulty:2}});
+  assert.equal(response.status,200,JSON.stringify(response.data));
+  assert.equal(response.data.verification_status,'verified');
+  const normalizeSubject=vm.runInContext('curricularSubject',h.sandbox),expectedSubject=normalizeSubject(example.subject,example.concept,example.text,{stage:'primaria',school_year:'5º de Primaria'},null);
+  assert.equal(response.data.subject,expectedSubject,'the current tutor subject still passes through curricular normalization');
+  assert.notEqual(response.data.subject,incoming.active_subject);
+  assert.equal(response.data.concept,example.concept);
+  assert.equal(response.data.pedagogical_state.active_subject,expectedSubject);
+  assert.equal(response.data.pedagogical_state.active_concept,example.concept);
+  assert.equal(response.data.student_answer_assessment,'not_applicable','new labels cannot grade a new-topic request');
+  if(example.questions)assert.equal(response.data.check_question,example.questions);else{assert.equal(response.data.check_question,null);assert.equal(response.data.pedagogical_state.check_policy,'never');}
+  await h.drain();assert.deepEqual(h.inferences,[]);
 });

@@ -10,7 +10,7 @@
 (function(){
   "use strict";
 
-  var VERSION="160.100.133-conversation-continuity";
+  var VERSION="160.100.134-context-repair";
   var DEFAULT_MODE="explain";
   var DATA_CACHE_MS=15000;
   var RESUME_KEY="coco_eterna_resume_after_auth_v1603";
@@ -749,6 +749,15 @@
   function goCocoTraining(meta){var id=cocoGameFor(meta&&meta.subject),card=document.querySelector('#cocoApp .cocoGameCard[data-coco-juego="'+id+'"]');close();setTimeout(function(){if(!card)return;card.scrollIntoView({behavior:"smooth",block:"center"});card.classList.add("eternaSuggestedV159");setTimeout(function(){card.classList.remove("eternaSuggestedV159")},2600)},120)}
 
   function messageIsActionable(meta,explicit){var activity=currentActivity(),qid=meta&&meta.question_id;return explicit!==false&&Boolean(activity&&activity.phase==="WAIT"&&qid&&activity.question_id===qid)}
+  function verificationRetryCurrent(meta){
+    var retry=meta&&meta.retry_request,activity=currentActivity(),last=state.history[state.history.length-1];
+    return Boolean(!state.busy&&meta&&meta.retryable===true&&meta.verification_status==="verification_conflict"&&retry&&last&&last.role==="assistant"&&last.meta===meta&&activity&&retry.uid===sessionUserId()&&retry.mode===state.mode&&retry.epoch===state.activityEpoch&&meta.session_id===activity.session_id&&meta.question_id===activity.question_id&&(!retry.answered_question_id||retry.answered_question_id===activity.question_id))
+  }
+  function retryVerificationMessage(meta){
+    if(!verificationRetryCurrent(meta))return false;
+    var retry=meta.retry_request;
+    return send({text:retry.text,displayText:retry.display_text,studentAction:retry.student_action,questionId:retry.answered_question_id})
+  }
   function understoodActionUseful(meta,text){if(!meta||meta.show_understood!==true||meta.check_question||!["ask","explain"].includes(state.mode))return false;var value=cleanText(text||""),words=value.split(/\s+/).filter(Boolean);return words.length>=8&&!/\?\s*$/.test(value)}
   function removeStaleQuickActions(){var o=document.getElementById("eternaOverlayV159");if(!o)return;o.querySelectorAll(".eternaV159Quick").forEach(function(node){node.remove()});o.querySelectorAll(".eternaV159Check[data-et-actionable]").forEach(function(node){node.removeAttribute("data-et-actionable");var button=node.querySelector("[data-et-answer]");if(button)button.remove()})}
   function questionHeading(mode){return({homework:"Tu siguiente paso",review:"Revisamos este paso",exam:"Tu pregunta de examen",practice:"Tu turno para practicar"})[mode]||"Comprueba esta idea"}
@@ -756,6 +765,9 @@
   function appendMessage(role,text,meta,scroll,actionable){
     var chat=overlay().querySelector("[data-et-chat]"),welcome=chat.querySelector(".eternaV160Start");if(welcome)welcome.remove();
     var row=document.createElement("div");row.className="eternaV159Msg "+role;
+    // Ephemeral capability: the renderer keeps identity in memory, never in storage
+    // or translated text. Core validates the original turn again when it is used.
+    if(role==="assistant"&&meta&&meta.retryable===true&&meta.verification_status==="verification_conflict"&&meta.retry_request)row.__eternaVerificationRetry={retryable:meta.retryable,verification_status:meta.verification_status,isCurrent:function(){return verificationRetryCurrent(meta)},send:function(){return retryVerificationMessage(meta)}};
     var shownText=role==="assistant"?cleanReplyText(text):cleanText(text);
     var copyAction=role==="assistant"?'<button type="button" class="eternaV159Copy" data-et-copy aria-label="Copiar respuesta">⧉ Copiar</button>':"";
     var content='<div class="eternaV159Bubble">'+esc(shownText)+"</div>";
@@ -824,6 +836,8 @@
     state.activities[state.mode]=valid.state;state.modeState=activityModeState(valid.state);
     var previousPoints=state.pedagogicalState&&Array.isArray(state.pedagogicalState.explained_points)?state.pedagogicalState.explained_points:[],nextPedagogical=data.pedagogical_state&&typeof data.pedagogical_state==="object"?data.pedagogical_state:null,nextPoints=nextPedagogical&&Array.isArray(nextPedagogical.explained_points)?nextPedagogical.explained_points:[],hasNewPoint=nextPoints.some(function(point){return previousPoints.indexOf(point)<0});
     var meta={language_consultation:data.language_consultation||null,verification_status:data.verification_status||"needs_clarification",subject:cleanMetaText(data.subject),concept:cleanMetaText(data.concept),help_level:data.help_level,check_question:data.check_question||null,practice_suggestion:data.practice_suggestion||null,student_answer_assessment:data.student_answer_assessment||"not_applicable",strategy_used:data.strategy_used||null,mode_label:data.mode_label||null,event_id:data.event_id||key||null,session_id:valid.state.session_id,question_id:valid.state.question_id,request_id:context.request_id,client_turn_id:context.client_turn_id,show_understood:Boolean(!data.check_question&&nextPedagogical&&nextPedagogical.last_tutor_act==="explain"&&hasNewPoint)};
+    meta.retryable=data.retryable===true;
+    if(meta.retryable&&meta.verification_status==="verification_conflict"&&context.userEntry)meta.retry_request={uid:context.uid,mode:context.mode,epoch:context.epoch,text:context.userEntry.api_text||context.userEntry.text,display_text:context.userEntry.text,student_action:context.student_action,answered_question_id:context.answered_question_id||null};
     var turn=context.turn||{intent:context.student_action||null},conv=updateConversationState(data,reply,turn,meta);meta.tutor_act=conv.tutor_act;meta.expected_student_act=conv.expected_student_act;meta.student_intent=turn.intent||context.student_action||null;
     if(data.pedagogical_state&&typeof data.pedagogical_state==="object")state.pedagogicalState=data.pedagogical_state;if(data.greeting_state&&typeof data.greeting_state==="object")saveGreetingState(data.greeting_state);
     if(context.userEntry&&data.canonical_turn)context.userEntry.api_text=data.canonical_turn.text;

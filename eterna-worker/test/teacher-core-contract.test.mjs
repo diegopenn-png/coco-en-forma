@@ -137,7 +137,7 @@ test("full intelligence is preserved while age adapts delivery and risk boundari
     provider_fallback: { enabled: false, model: "gpt-5.6-luna", vision_model: "gpt-5.6-sol", configured: false },
     scope: { model: "gpt-5.6-luna", fallback_model: "gpt-5.6-terra", reasoning_effort: "low", service_tier: "default" },
     tutor: { model: "gpt-5.6-sol", fallback_model: "gpt-5.6-terra", compatibility_model: "gpt-5.4-mini", reasoning_effort: "high", service_tier: "default" },
-    verifier: { model: "gpt-5.6-terra", reasoning_effort: "high", service_tier: "default" },
+    verifier: { model: "gpt-5.6-terra", answer_assessment_model: "gpt-5.6-terra", reasoning_effort: "high", service_tier: "default" },
     vision: { grounding_service: null, model: "gpt-5.6-sol", cloudflare_compatibility_model: "@cf/meta/llama-3.2-11b-vision-instruct", cloudflare_fallback_model: "@cf/moondream/moondream3.1-9B-A2B", structuring_model: "gpt-5.6-sol", fallback_model: "gpt-5.6-sol", reasoning_effort: "high", service_tier: "default" },
     moderation: { model: "omni-moderation-latest", image_model: "omni-moderation-latest" },
     speech: { transcribe_model: "gpt-4o-mini-transcribe", tts_model: "gpt-4o-mini-tts" },
