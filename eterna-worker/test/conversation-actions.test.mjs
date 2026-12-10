@@ -6,7 +6,7 @@ import {harness} from './sprint-harness.mjs';
 const plain = value => JSON.parse(JSON.stringify(value));
 function api() {
   const h = harness({enabled:false, factory:false});
-  const methods = vm.runInContext('({comprehensionRequest,requestedCheckForTurn,turnRelation,sanitizePedagogicalState,normalizeRequestedCheckOutput,normalizeAnswerFeedback,singleStudentAct,expectedIdeaMatch,deterministicPendingNumericTurn,validCheckBlock})',h.sandbox);
+  const methods = vm.runInContext('({comprehensionRequest,requestedCheckForTurn,turnRelation,contextualAcademicScope,learningActivityContext,sanitizePedagogicalState,normalizeRequestedCheckOutput,normalizeAnswerFeedback,singleStudentAct,expectedIdeaMatch,deterministicPendingNumericTurn,validCheckBlock})',h.sandbox);
   return {...h, methods};
 }
 const pending = '¿Qué transporta la sangre hasta las células?';
@@ -97,4 +97,51 @@ test('long bounded question sets survive canonical state round trips without los
   assert.equal(next.pending_question,block);
   assert.equal(next.unresolved_question,block);
   assert.equal(a.validCheckBlock(block,'',8),true);
+});
+
+test('a new topic with no questions cannot reuse the previous contextual scope',()=>{
+  const {methods:a}=api(),text='Ahora explícame la fotosíntesis sin preguntas';
+  assert.equal(a.turnRelation(text,state,[]),'new_topic');
+  assert.equal(a.contextualAcademicScope(text,state,[]),null);
+  const activity=a.learningActivityContext({text,pedState:state,mode:'explain',scope:{scope:'school',subject:'Ciencias Naturales',concept:'fotosíntesis',request_type:'explanation'}});
+  assert.equal(activity.concept,'fotosíntesis');
+  assert.equal(activity.check_policy,'never');
+});
+
+test('HTTP topic changes preserve no-questions preference and replace the old lesson state',async()=>{
+  const h=api(),text='Ahora explícame la fotosíntesis sin preguntas';
+  h.sandbox.topicScopeCalls=0;
+  h.sandbox.newTopicTutorData={
+    reply:'En la fotosíntesis, las plantas utilizan la energía de la luz para transformar agua y dióxido de carbono en materia orgánica y liberar oxígeno.',
+    subject:'Ciencias Naturales',concept:'fotosíntesis',help_level:1,
+    check_question:'¿Qué necesitan las plantas para realizar la fotosíntesis?',
+    practice_suggestion:null,student_answer_assessment:'not_applicable',answer_feedback:null,
+    needs_clarification:false,strategy_used:'direct_explanation',mode_state:{},
+    expected_answer_type:'open',expected_key_ideas:['luz','agua','dióxido de carbono'],likely_misconceptions:[],
+    conversation_stage:'awaiting_student_answer',tutor_act:'ask_open',new_explained_points:['La fotosíntesis transforma agua y dióxido de carbono usando energía luminosa'],
+  };
+  vm.runInContext(`
+    moderate=async()=>({flagged:false});
+    classifyScope=async()=>{topicScopeCalls++;return{scope:'school',subject:'Ciencias Naturales',concept:'fotosíntesis',intent:'educational_explanation',request_type:'explanation',conversation_intent:'new_topic',requested_question_count:0,needs_clarification:false,self_contained:true,sensitive_topic:false,unsafe_action:false}};
+    tutor=async()=>({data:newTopicTutorData,usage:{}});
+    verify=async()=>({data:{verdict:'verified',verified:true,requires_clarification:false,blocking:false,issues:[],corrected_reply:null},usage:{}});
+  `,h.sandbox);
+  const response=await h.fetchTurn({text,mode:'explain',locale:'es',client_state_contract:3,
+    request_id:'request:no-check-new-topic',client_turn_id:'request:no-check-new-topic',
+    session_id:'session:no-check-new-topic',student_action:'continue',
+    pedagogical_state:{...state,explained_points:['La sangre transporta oxígeno y nutrientes'],known_points:['nutrientes']},
+    history:[{role:'assistant',text:'La sangre transporta oxígeno y nutrientes.',check_question:pending}],
+  });
+  assert.equal(response.status,200,JSON.stringify(response.data));
+  assert.equal(h.sandbox.topicScopeCalls,1,'an explicit new topic must be classified instead of inheriting the old scope');
+  assert.equal(response.data.pedagogical_state.active_concept,'fotosíntesis');
+  assert.equal(response.data.pedagogical_state.last_student_intent,'new_topic');
+  assert.equal(response.data.pedagogical_state.pending_question,null);
+  assert.equal(response.data.pedagogical_state.pending_question_id,null);
+  assert.equal(response.data.check_question,null,'the new topic must preserve the explicit no-questions request');
+  assert.equal(response.data.student_answer_assessment,'not_applicable');
+  assert.doesNotMatch(response.data.pedagogical_state.explained_points.join(' '),/sangre|nutrientes/);
+  assert.deepEqual(plain(response.data.pedagogical_state.known_points),[]);
+  await h.drain();
+  assert.deepEqual(h.inferences,[]);
 });

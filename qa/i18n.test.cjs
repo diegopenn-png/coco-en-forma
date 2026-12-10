@@ -2,6 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const {JSDOM} = require(process.env.COCO_JSDOM_PATH || 'jsdom');
 
 const root = path.resolve(__dirname, '..');
@@ -527,6 +528,23 @@ test('all catalogue pages provide translated menu text or complete static langua
     const dom=new JSDOM(fs.readFileSync(path.join(root,file),'utf8'));
     try {
       const doc=dom.window.document;
+      if(file==='games/piedra-papel-tijera/index.html'){
+        // This retired route is a bookmark redirect, not an active catalogue page.
+        assert.equal(doc.querySelector('meta[name="robots"]')?.content,'noindex,follow',file);
+        assert.equal(doc.querySelector('link[rel="canonical"]')?.href,'https://cocoenforma.com/',file);
+        assert.equal(doc.querySelector('a')?.getAttribute('href'),'../../#juegos',file);
+        assert.equal(doc.querySelectorAll('script[src]').length,0,file+' must not load the retired game');
+        assert.ok(!fs.readFileSync(path.join(root,'juegos/index.html'),'utf8').includes('piedra-papel-tijera'),'retired game must remain absent from the catalogue');
+        const redirect=doc.querySelector('script')?.textContent;
+        assert.ok(redirect,file+' needs a bookmark redirect');
+        for(const tag of [null,...locales]){
+          let target=null;
+          const url='https://coco.test/games/piedra-papel-tijera/'+(tag?'?lang='+encodeURIComponent(tag):'');
+          vm.runInNewContext(redirect,{URL,URLSearchParams,location:{href:url,search:new URL(url).search,replace:value=>{target=value}}});
+          assert.equal(target,'https://coco.test/'+(tag?'?lang='+encodeURIComponent(tag):'')+'#juegos',file+' / '+tag);
+        }
+        continue;
+      }
       const staticTag=staticPages.get(file);
       if(staticTag){
         // These guides ship their own translated HTML and navigate between real language URLs.
@@ -551,6 +569,39 @@ test('all catalogue pages provide translated menu text or complete static langua
         continue;
       }
       assert.ok(doc.querySelector('[data-coco-language-menu]'),file);
+      if(file==='juego/truco/index.html'){
+        // This guide changes language by navigating to translated HTML, not by
+        // looking up its Spanish copy in the shared game dictionaries.
+        const {games,origin}=await import('../seo/catalog.mjs');
+        const {gamePath,gameCopy}=await import('../seo/game-pages.mjs');
+        const game=games.find(game=>game.id==='truco');
+        const routes=locales.map(tag=>[tag,gamePath(game,tag)]);
+        assert.equal(doc.body.dataset.gameGuideLocale,'es',file);
+        assert.ok([...doc.scripts].some(script=>script.getAttribute('src')?.startsWith('/i18n/coco.js?')),file);
+        for(const [tag,route] of routes){
+          const translated=tag==='es'?dom:new JSDOM(fs.readFileSync(path.join(root,route,'index.html'),'utf8'));
+          try {
+            const page=translated.window.document;
+            assert.equal(page.documentElement.lang,tag,route);
+            assert.equal(page.querySelector('link[rel="canonical"]')?.href,origin+route,route);
+            assert.deepEqual([...page.querySelectorAll('link[rel="alternate"][hreflang]:not([hreflang="x-default"])')].map(link=>[link.hreflang,new URL(link.href).pathname]),routes,route);
+            assert.deepEqual([...page.querySelectorAll('.all-languages a[hreflang]')].map(link=>[link.hreflang,link.getAttribute('href')]),routes,route);
+            if(tag==='es')continue;
+            const copy=gameCopy(game,tag),menu=page.querySelector('#landing-language');
+            assert.equal(page.body.dataset.cocoLandingLocale,tag,route);
+            assert.equal(page.querySelector('h1')?.textContent,copy.name,route);
+            for(const key of ['intro','tip','challenge','answer']){
+              assert.ok(copy[key]&&page.querySelector('main').textContent.includes(copy[key]),route+' / '+key);
+            }
+            assert.ok(menu,route+' needs its static language selector');
+            assert.equal(menu.value,route,route);
+            assert.deepEqual([...menu.options].map(option=>[option.lang,option.value]),routes,route);
+            assert.deepEqual([...page.querySelectorAll('script[src]')].map(script=>new URL(script.getAttribute('src'),origin).pathname),['/seo/localized.js'],route);
+            assert.equal(new URL(page.querySelector('[data-play]').getAttribute('href'),origin).searchParams.get('lang'),tag,route);
+          } finally {if(translated!==dom)translated.window.close();}
+        }
+        continue;
+      }
       const tableGame=/^(?:juego|games)\/(?:ciudad|generala|naval)\//.test(file);
       const copy=tableGame?mesaStrings:['juego/truco/index.html','juegos/index.html'].includes(file)?trucoStrings:strings;
       for(const el of doc.body.querySelectorAll('p,button,a,label,h1,h2,h3,h4,li,span,b,strong,small,summary,figcaption')){
