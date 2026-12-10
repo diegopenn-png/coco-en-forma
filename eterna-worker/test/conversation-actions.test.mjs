@@ -442,3 +442,35 @@ test('answer schemas build an internal minimal reference before grading and a ve
   }
   assert.deepEqual(h.inferences,[]);
 });
+
+test('correct feedback confirms once without repeating every model field or changing the next question',()=>{
+  const {methods:a}=api(),next='3. ¿Qué recoge la sangre de las células del cuerpo y lleva de regreso a los pulmones?';
+  // Exact structured feedback from smoke E response-0005: composing all four
+  // fields made turn-0002 repeat the same correct answer four times.
+  const data={student_answer_assessment:'correct',reply:'La respuesta es correcta. El corazón es el órgano responsable de impulsar la sangre a través de las arterias y venas.',check_question:next,answer_feedback:{
+    correct_part:'El corazón es el órgano correcto',
+    correction:'La respuesta es completa y correcta',
+    complete_answer:'El corazón',
+    explanation:'La pregunta solicitaba el órgano responsable de impulsar la sangre a través de las arterias y venas, y el corazón es la respuesta correcta',
+  }};
+  for(const mode of ['ask','explain']){
+    const result=a.normalizeAnswerFeedback(data,{turnRel:'answer_to_pending',mode});
+    assert.equal(result.reply,'El corazón es el órgano correcto.');
+    assert.equal(result.student_answer_assessment,'correct');
+    assert.equal(result.check_question,next);
+    assert.deepEqual(plain(result.answer_feedback),data.answer_feedback,'the semantic evaluation remains intact for independent verification');
+    const fallback=a.normalizeAnswerFeedback({...data,answer_feedback:{...data.answer_feedback,correct_part:'  '}},{turnRel:'answer_to_pending',mode});
+    assert.equal(fallback.reply,'Correcto. El corazón.');
+    const firstAnswer=a.normalizeAnswerFeedback({...data,answer_feedback:{...data.answer_feedback,correct_part:'Oxígeno y nutrientes',complete_answer:'Oxígeno y nutrientes'}},{turnRel:'answer_to_pending',mode});
+    assert.equal(firstAnswer.reply,'Correcto. Oxígeno y nutrientes.','a bare answer from smoke E receives an explicit confirmation');
+    assert.equal(firstAnswer.student_answer_assessment,'correct');
+    assert.equal(firstAnswer.check_question,next);
+    for(const assessment of ['partial','incorrect']){
+      const correction=a.normalizeAnswerFeedback({...data,student_answer_assessment:assessment,answer_feedback:{correct_part:'La parte inicial está bien',correction:'Falta distinguir el sujeto del objeto',complete_answer:'Marta prestó un lápiz',explanation:'El lápiz es el objeto prestado'}},{turnRel:'answer_to_pending',mode});
+      assert.match(correction.reply,/Falta distinguir el sujeto del objeto/);
+      assert.match(correction.reply,/Marta prestó un lápiz/);
+      assert.match(correction.reply,/El lápiz es el objeto prestado/);
+    }
+  }
+  assert.equal(a.normalizeAnswerFeedback(data,{turnRel:'answer_to_pending',mode:'practice'}).reply,data.reply);
+});

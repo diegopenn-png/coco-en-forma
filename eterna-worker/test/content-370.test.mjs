@@ -53,6 +53,6 @@ test('procedural, compass and the current canonical Worker revision stay pinned'
  assert.equal(hash(text('../src/library/curricular-compass-v1.js')),'f92dda2bfa99d6b05486ec6848a0a62dcaa5141f5b8577c23fd2c86f1db14096');
  assert.equal(hash(text('../src/library/compass-data-v1.js')),'cd8fd84bd5891e4d42600392e3a3939b773f6b69c1b84f3567416d2e760c104b');
  const OLD=m.baseline_release,NEW=m.release_id;
- assert.equal(hash(educationalWorker(text('../src/index.js')).replaceAll(",eneagrama_report_version:'2026-11-22-coaching-4'",'').replaceAll(NEW,OLD)),'ddd6a6d6adca0a0822b5c945f66b305147c63491d1a687cd6da6470bad00011a');
+ assert.equal(hash(educationalWorker(text('../src/index.js')).replaceAll(",eneagrama_report_version:'2026-11-22-coaching-4'",'').replaceAll(NEW,OLD)),'e59a9993044bd7a4159a1074338a8e135c5f043978df034aadcc9fe63b67f3ae');
  assert.equal(hash(text('../src/library/runtime-v1.js').replaceAll(NEW,OLD).replace("const VERSION='library-first-v7-content';","const VERSION='library-first-v6-traceable';")),'c7ddc755bc2a7064de65650e6dcff6e551839994a5e397a522d79cac7491af3e');
 });

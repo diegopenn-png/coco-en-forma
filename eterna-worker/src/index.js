@@ -1130,8 +1130,8 @@ function normalizeAnswerFeedback(data,{turnRel,mode}){
   // The model supplies semantic feedback; code never infers correctness from a
   // shared keyword. This prose is composed BEFORE independent verification.
   if(feedback&&["ask","explain"].includes(mode)){
-    const parts=[feedback.correct_part,feedback.correction,feedback.complete_answer,feedback.explanation].map(value=>cleanChildText(value||"")).filter(Boolean).map(part=>/[.!?…。！？][»”"')\]]*$/.test(part)?part:part.replace(/[,;:]\s*$/,"")+".");
-    if(parts.length){const unique=[...new Set(parts)];reply=unique.join(" ")}
+    const selected=assessment==="correct"?[feedback.correct_part,feedback.complete_answer]:[feedback.correct_part,feedback.correction,feedback.complete_answer,feedback.explanation],parts=selected.map(value=>cleanChildText(value||"")).filter(Boolean).map(part=>/[.!?…。！？][»”"')\]]*$/.test(part)?part:part.replace(/[,;:]\s*$/,"")+".");
+    if(parts.length)reply=assessment==="correct"?(/\b(?:correct[oa]s?|bien|exact[oa]s?|has acertado)\b/.test(normalizeDetectionText(parts[0]))?parts[0]:`Correcto. ${parts[0]}`):[...new Set(parts)].join(" ")
   }
   return{...data,reply:enforceAssessmentOpening(reply,assessment)};
 }

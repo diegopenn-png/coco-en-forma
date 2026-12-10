@@ -31,7 +31,7 @@ node --test qa/eterna-conversation-acceptance-20261210.test.mjs qa/eterna-conver
 COCO_JSDOM_PATH=<jsdom26> node --test qa/eterna-conversation-client-20261210.test.mjs
 ```
 
-La comprobación del modelo real usa el bridge sintético existente: explicación y pregunta, respuesta más petición de otra, petición de ayuda, bloque de tres preguntas y respuestas 1/2/3 en turnos separados. Detectó que se exigían detalles de otras preguntas y justificaciones no solicitadas; por ello se añadió el contexto de evaluación por ítem y se repite el bloque afectado antes de publicar. Ese bridge simula perfil y base de datos y amplía únicamente el reloj de inferencia de la prueba; no mide latencia de producción.
+La comprobación del modelo real usa el bridge sintético existente: explicación y pregunta, respuesta más petición de otra, petición de ayuda, bloque de tres preguntas y respuestas 1/2/3 en turnos separados. Detectó que se exigían detalles de otras preguntas y justificaciones no solicitadas; por ello se añadió el contexto de evaluación por ítem y la referencia previa a la calificación. En la repetición final, las tres respuestas del bloque fueron `correct/verified` y las preguntas pendientes avanzaron de 2/3 a 3 y finalmente a ninguna. Una conversación separada, sin historial, produjo tres preguntas concretas sobre los subtemas solicitados. Estas dos últimas comprobaciones utilizaron 12 llamadas reales a los modelos actuales y terminaron sin errores. El bridge simula perfil y base de datos y amplía únicamente el reloj de inferencia de la prueba; no mide latencia de producción.
 
 ## Publicación
 
