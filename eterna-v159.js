@@ -619,6 +619,45 @@
       '</div>'+
       '<div class="eternaV160ModeSheet" data-et-modesheet aria-hidden="true"><div class="eternaV160ModePanel" role="dialog" aria-modal="true" aria-label="Elegir modo de Eterna"><div class="eternaV160ModePanelHead"><b>¿Cómo quieres que te ayude?</b><button type="button" class="eternaV160ModePanelClose" data-et-modeclose aria-label="Cerrar selector">×</button></div><div class="eternaV160ModeChoices" data-et-modechoices></div></div></div>'+
     '</div>';
+    // ETERNA: ayuda opcional para formular preguntas sin enviar mensajes automáticamente.
+    // Solo se muestra en español. No modifica la solicitud ni los permisos del alumno.
+    try{
+      if(String(document.documentElement.lang||"es").toLowerCase().indexOf("es")===0){
+        var input=o.querySelector("[data-et-input]"),composer=o.querySelector("[data-et-composer]");
+        var row=o.querySelector(".eternaV159InputRow");
+        if(input&&composer&&row){
+          var guide=document.createElement("details");
+          guide.setAttribute("data-et-study-helpers","");
+          guide.style.cssText="margin:6px 0 7px;padding:8px 11px;background:#eff8fc;border:1px solid #cee5ee;border-radius:12px;color:#0b4968;font-size:12px;line-height:1.45";
+          var summary=document.createElement("summary");
+          summary.textContent="🧩 Aprender mejor · pedir una pista o comprobar";
+          summary.style.cssText="font-weight:800;cursor:pointer";
+          guide.appendChild(summary);
+          var tips=document.createElement("div");
+          tips.style.cssText="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px";
+          var helpers=[
+            ["Dame una pista","Por favor, dame solo una primera pista y espera a que yo intente resolverlo."],
+            ["Explícalo distinto","¿Puedes explicármelo de otra forma, con un ejemplo sencillo, y comprobar que lo sigo?"],
+            ["Comprueba si entendí","Hazme una pregunta parecida para comprobar si lo he entendido y corrige mi razonamiento."]
+          ];
+          helpers.forEach(function(h){
+            var b=document.createElement("button");
+            b.type="button";b.textContent=h[0];
+            b.style.cssText="border:1px solid #b5d8e7;background:#fff;border-radius:9px;padding:8px 10px;color:#114c6b;font:750 12px/1.3 system-ui,sans-serif;cursor:pointer";
+            b.setAttribute("aria-label",h[0]+"; no envía automáticamente");
+            b.addEventListener("click",function(){
+              var existing=String(input.value||"").trim(),next=existing?existing+"\\n"+h[1]:h[1];
+              input.value=next.slice(0,Number(input.maxLength)>0?input.maxLength:1800);
+              input.dispatchEvent(new Event("input",{bubbles:true}));
+              input.focus();
+            });
+            tips.appendChild(b);
+          });
+          guide.appendChild(tips);
+          composer.insertBefore(guide,row);
+        }
+      }
+    }catch(_err){/* El chat sigue funcionando incluso si falla la ayuda opcional. */}
     document.body.appendChild(o);watchEternaViewport(o);bindOverlay(o);renderModeBar();setPlaceholder();return o
   }
 
