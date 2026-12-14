@@ -12,6 +12,15 @@ Autorización permanente del propietario, 26 de noviembre de 2026: el contenido 
 
 Referencia oficial: https://developers.google.com/crawling/docs/google-extended
 
+## Regla de comunicación Coco y ETERNA · 14 de diciembre de 2026
+
+- Toda promoción, portada, landing, nota y publicación debe dejar **inequívoco que todos los juegos de Coco en Forma son gratuitos siempre**; no requieren comprar ETERNA ni activar una prueba o suscripción.
+- **ETERNA es un servicio adicional de apoyo escolar de pago, completamente opcional.** Puede probarse gratis durante 7 días sin tarjeta; al terminar no se activa una suscripción automáticamente. La contratación, si se elige, corresponde a una persona adulta. Los planes actualmente mostrados son 7,99 €/mes o 79,99 €/año; verificar precios reales antes de reutilizarlos.
+- Dar protagonismo visual a Coco y los juegos para disfrutar las vacaciones. ETERNA se presenta en segundo plano: «Si tienes alguna duda del cole, puedes consultarla con ETERNA».
+- No atribuir a ETERNA lectura de fotografías de ejercicios: esta función no está confirmada como disponible. Verificar los modos efectivos en el código antes de anunciar su cantidad. El listado técnico validado el 14/12/2026 contiene seis modos, aunque el propietario menciona siete; no promocionar un séptimo no verificado.
+- Prohibido realizar, programar o autorizar cargos de cualquier importe sin autorización expresa para ese cargo concreto; no utilizar TinyFish. Esta instrucción tampoco cancela renovaciones preexistentes.
+- Para publicaciones ya emitidas, no atribuirse una edición sin comprobar que la plataforma permite editarla. Mantener coherencia entre imagen, texto, landing y destino de navegación.
+
 ## Supervisión permanente de los desarrollos presentes y futuros
 
 Regla de Diego Pennise del 13 de diciembre de 2026. Aplicarla antes y después de cada cambio con alcance proporcional al riesgo. También al incorporar servicios, automatizaciones y nuevos proyectos.
