@@ -646,7 +646,7 @@
             b.style.cssText="border:1px solid #b5d8e7;background:#fff;border-radius:9px;padding:8px 10px;color:#114c6b;font:750 12px/1.3 system-ui,sans-serif;cursor:pointer";
             b.setAttribute("aria-label",h[0]+"; no envía automáticamente");
             b.addEventListener("click",function(){
-              var existing=String(input.value||"").trim(),next=existing?existing+"\\n"+h[1]:h[1];
+              var existing=String(input.value||"").trim(),next=existing?existing+" "+h[1]:h[1];
               input.value=next.slice(0,Number(input.maxLength)>0?input.maxLength:1800);
               input.dispatchEvent(new Event("input",{bubbles:true}));
               input.focus();
