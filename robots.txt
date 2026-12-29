@@ -12,3 +12,4 @@ Disallow: /qa/
 Disallow: /supabase/
 
 Sitemap: https://cocoenforma.com/sitemap.xml
+Sitemap: https://cocoenforma.com/sitemap-retos.xml
